@@ -302,9 +302,7 @@ def download_report():
 
 def too_many_requests():
     """True if this visitor is over the /api rate limit (features/rate_limit.py)."""
-    # On Render, Cloudflare puts the visitor's real IP in True-Client-IP; remote_addr would be the proxy
-    ip = request.headers.get("True-Client-IP") or request.remote_addr
-    return not rate_limit.allow(ip)
+    return not rate_limit.allow(rate_limit.client_ip(request))
 
 
 TOO_MANY = "Too many requests. Wait a minute and try again."

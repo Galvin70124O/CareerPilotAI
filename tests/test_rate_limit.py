@@ -30,3 +30,31 @@ def test_the_pdf_report_shares_the_limit():
     response = client.post("/report", data=form)
     assert response.status_code == 429
     assert b"Too many requests" in response.data
+
+
+def test_true_client_ip_header_is_ignored_off_render(monkeypatch):
+    # Anywhere but Render the header is client-controlled, so a fake one must not give a fresh allowance
+    monkeypatch.delenv("RENDER", raising=False)
+    client = app.app.test_client()
+    for _ in range(LIMIT):
+        rate_limit.allow("127.0.0.1")
+    response = client.post("/api/simulate", json={}, headers={"True-Client-IP": "9.9.9.9"})
+    assert response.status_code == 429
+
+
+def test_true_client_ip_header_is_used_on_render(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    client = app.app.test_client()
+    for _ in range(LIMIT):
+        rate_limit.allow("9.9.9.9")
+    assert client.post("/api/simulate", json={}, headers={"True-Client-IP": "9.9.9.9"}).status_code == 429
+    # another visitor behind the same proxy is not affected
+    assert client.post("/api/simulate", json={}, headers={"True-Client-IP": "8.8.8.8"}).status_code != 429
+
+
+def test_on_render_without_the_header_falls_back_to_the_socket_address(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    client = app.app.test_client()
+    for _ in range(LIMIT):
+        rate_limit.allow("127.0.0.1")
+    assert client.post("/api/simulate", json={}).status_code == 429
