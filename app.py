@@ -32,6 +32,13 @@ MAX_FILE_BYTES = 2 * 1024 * 1024      # 2MB per uploaded resume, checked in read
 MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
+MAX_PDF_PAGES = 20
+TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
+            "Upload just your resume.")
+
+
+class ResumeTooLong(Exception):
+    """An upload over the page or character limit."""
 # "Try with a sample resume" analyzes this built-in, fictional resume
 SAMPLE_RESUME_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_resume.txt")
 SAMPLE_RESUME_NAME = "Sample resume (Alex Morgan)"
@@ -64,9 +71,14 @@ def extract_text_from_resume(file_storage):
         text = file_storage.read().decode('utf-8', errors='ignore')
     elif ext == ".pdf":
         pdf_reader = PdfReader(file_storage)
+        if len(pdf_reader.pages) > MAX_PDF_PAGES:    # a resume is a few pages; stops a huge PDF tying up the worker
+            raise ResumeTooLong
         for page in pdf_reader.pages:
-            if page.extract_text():
-                text += page.extract_text() + "\n"
+            page_text = page.extract_text()          # once per page: it is the slow call
+            if page_text:
+                text += page_text + "\n"
+            if len(text) > MAX_SIMULATE_TEXT:
+                raise ResumeTooLong
     elif ext == ".docx":
         file_storage.seek(0)
         document = Document(file_storage)
@@ -87,9 +99,13 @@ def read_upload(file_storage):
         return "", UPLOAD_RULE
     try:
         text = extract_text_from_resume(file_storage)
+    except ResumeTooLong:
+        return "", TOO_LONG
     except Exception:   # a damaged or fake PDF/DOCX: log it, don't show the library's message
         logger.warning("Could not read an uploaded %s file", os.path.splitext(file_storage.filename)[1], exc_info=True)
         return "", "Could not open this file. Check it is a real PDF, DOCX or TXT file."
+    if len(text) > MAX_SIMULATE_TEXT:   # /report and /api/* refuse more than this, so refuse it up front
+        return "", TOO_LONG
     if not text:
         return "", "Could not read any text from this file (is it a scanned image?)."
     if not looks_like_resume(text):     # an invoice or a letter: say so instead of a report built on nothing
