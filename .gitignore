@@ -38,3 +38,11 @@ docs/progress.md
 
 # playwright-cli downloads and snapshots
 .playwright-cli/
+
+# planning-with-files (local audit notes)
+/task_plan.md
+/findings.md
+/progress.md
+
+# Real resumes for the frozen test set: personal data, never commit
+/resumes_real/
