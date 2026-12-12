@@ -19,6 +19,11 @@ data/resumes.parquet
 
 # Secrets / local settings
 .env
+secrets.toml
+.streamlit/secrets.toml
+
+# Packed copy of the code (can contain anything in the tree)
+repomix-output.*
 
 # Local tool output (Impeccable design config, Graphify knowledge graph)
 .impeccable/
