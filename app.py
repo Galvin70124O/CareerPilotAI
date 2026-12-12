@@ -6,6 +6,7 @@ import sklearn
 from werkzeug.utils import secure_filename
 import zipfile
 from docx import Document
+from docx.table import _Cell
 from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
@@ -38,6 +39,7 @@ MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and
 MAX_PDF_PAGES = 20
 MAX_DOCX_ENTRIES = 500                # files inside the .docx zip (a normal resume has about 15)
 MAX_DOCX_UNZIPPED = 25 * 1024 * 1024  # bytes once unzipped
+MAX_DOCX_LINES = 5000                 # paragraphs + table cells read (a long resume has a few hundred); bounds the CPU cost
 TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
             "Upload just your resume.")
 
@@ -87,7 +89,7 @@ def extract_text_from_resume(file_storage):
     elif ext == ".docx":
         file_storage.seek(0)
         check_docx_size(file_storage)
-        text = "\n".join(docx_lines(Document(file_storage))) + "\n"
+        text = docx_text(Document(file_storage))
     return text.strip()
 
 
@@ -102,17 +104,27 @@ def check_docx_size(file_storage):
 
 def docx_lines(container):
     """Every line of text in document order: paragraphs, and table cells (also nested tables).
-    A merged cell shows up several times in table.rows, so each cell is read once."""
+    Cells are read straight from the XML (not table.rows / row.cells): row.cells repeats a cell once per
+    gridSpan, and a tiny file can claim a span of 2 billion. A "continue" cell is the lower part of a
+    vertical merge, already read from the cell above."""
     for item in container.iter_inner_content():
         if isinstance(item, Paragraph):
             yield item.text
             continue
-        seen = set()
-        for row in item.rows:
-            for cell in row.cells:
-                if cell._tc not in seen:        # python-docx has no public "is this cell merged" check
-                    seen.add(cell._tc)
-                    yield from docx_lines(cell)
+        for tr in item._tbl.tr_lst:
+            for tc in tr.tc_lst:
+                if tc.vMerge != "continue":
+                    yield from docx_lines(_Cell(tc, item))
+
+
+def docx_text(document):
+    """All the text of a .docx, refusing one with more than MAX_DOCX_LINES paragraphs and cells."""
+    lines = []
+    for line in docx_lines(document):
+        lines.append(line)
+        if len(lines) > MAX_DOCX_LINES:
+            raise ResumeTooLong
+    return "\n".join(lines) + "\n"
 
 
 def read_upload(file_storage):

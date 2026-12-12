@@ -119,3 +119,29 @@ def test_docx_with_too_many_entries_is_refused():
 def test_a_docx_that_is_not_a_zip_still_gets_the_could_not_open_message():
     text, error = app.read_upload(storage(b"not a zip", "fake.docx"))
     assert text == "" and "Could not open" in error
+
+
+# --- audit fixes: work done per upload, not only bytes ---
+import time
+
+
+def test_docx_with_a_huge_grid_span_is_read_quickly():
+    """A 1-line cell claiming gridSpan=10 million made python-docx build a 10-million-item tuple."""
+    def build(doc):
+        table = doc.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Skills Python"
+        table.cell(0, 0)._tc.get_or_add_tcPr().get_or_add_gridSpan().val = 10_000_000
+    start = time.monotonic()
+    text, error = app.read_upload(storage(docx_bytes(build), "cv.docx"))
+    assert time.monotonic() - start < 1
+    assert "Python" in text or error     # read, or refused: never a hang
+
+
+def test_docx_with_endless_empty_paragraphs_is_refused_early():
+    def build(doc):
+        for _ in range(app.MAX_DOCX_LINES + 1):
+            doc.add_paragraph("")
+    start = time.monotonic()
+    text, error = app.read_upload(storage(docx_bytes(build), "cv.docx"))
+    assert error == app.TOO_LONG
+    assert time.monotonic() - start < 5
