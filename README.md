@@ -115,6 +115,25 @@ To rebuild the dataset from Hugging Face: `python data/prepare_data.py`
 - Python is pinned to 3.12.6 (`PYTHON_VERSION` in `render.yaml` and `.python-version`), and `requirements.txt` pins scikit-learn 1.5.1, the same versions that trained `model.pkl`. At startup the app logs `Model trained with scikit-learn X, installed scikit-learn Y` and warns if they differ.
 - After retraining locally, commit the new `model.pkl`.
 
+## Post-deploy checks
+
+### Is a spoofed `True-Client-IP` header ignored? (Cloudflare in front of Render)
+
+On Render the app trusts `True-Client-IP` to tell visitors apart for the rate limit (20 requests per 60 s on `/api/*` and `/report`). That is only safe if Cloudflare overwrites or drops a copy sent by the client. This cannot be checked from the code, so check the live site once after each change to the Cloudflare setup. (Cloudflare adds `True-Client-IP` itself only on some plans, or through a Transform Rule that sets it from `CF-Connecting-IP`.)
+
+Send 25 requests, each claiming a different fake IP, from one machine. Replace the URL with yours. In PowerShell use `curl.exe`, not `curl`:
+
+```
+for i in $(seq 1 25); do curl -s -o /dev/null -w "%{http_code} " -X POST -H "Content-Type: application/json" -H "True-Client-IP: 203.0.113.$i" -d "{}" https://YOUR-SITE/api/simulate; done; echo
+```
+
+`/api/simulate` answers `400` to an empty body and `429` once you pass the limit, so the status codes show which IP the app counted.
+
+- **Pass:** `400` about 20 times, then `429` for the rest. Your real IP was counted, so the fake headers were ignored or overwritten.
+- **Fail:** `400` all 25 times. Each fake IP got its own allowance, so anyone can dodge the rate limit. Fix the Cloudflare rule so it overwrites `True-Client-IP`, or set `RENDER` to something other than `true` so the app uses the socket address (behind a proxy that would then count every visitor as one IP, so fix the Cloudflare rule instead).
+
+Wait 60 seconds before running it again, because the limit is per minute.
+
 ## Project files
 
 | Path | Purpose |
