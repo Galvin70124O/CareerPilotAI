@@ -212,3 +212,60 @@ def test_freeze_refuses_a_set_that_fails_the_check_or_is_not_cleaned(tmp_path):
 def test_training_code_never_mentions_the_real_set():
     for path in ["train.py", os.path.join("data", "prepare_data.py")]:
         assert "resumes_real" not in open(path, encoding="utf-8").read()
+
+
+# ---- audit F7: raw file names never printed or stored outside the private map ----
+
+PERSON_FILE = "Priya_Sharma_CV.txt"
+
+
+def put_raw(tmp_path, *names):
+    (tmp_path / "raw").mkdir(exist_ok=True)
+    for name in names:
+        (tmp_path / "raw" / name).write_text(BODY, encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_sheet_gives_every_raw_file_a_neutral_id_and_keeps_the_map_private(tmp_path):
+    folder = put_raw(tmp_path, PERSON_FILE, "second.TXT")
+    result = rs.make_sheet(folder)
+    assert result["added"] == ["r001", "r002"] and result["renamed"] == 2
+    assert sorted(os.listdir(tmp_path / "raw")) == ["r001.txt", "r002.txt"]
+    assert "Priya" in (tmp_path / "_id_map.csv").read_text(encoding="utf-8")       # the map is where the name lives
+    assert "Priya" not in (tmp_path / "labels.csv").read_text(encoding="utf-8")
+
+
+def test_new_files_continue_the_numbering_and_existing_ids_are_never_renamed(tmp_path):
+    folder = put_raw(tmp_path, "r001.txt", "r005.txt")
+    rs.make_sheet(folder)
+    put_raw(tmp_path, PERSON_FILE)
+    assert rs.make_sheet(folder)["added"] == ["r006"]
+    assert os.path.exists(tmp_path / "raw" / "r001.txt") and os.path.exists(tmp_path / "raw" / "r005.txt")
+
+
+def test_the_check_names_no_file_that_has_no_id_yet(tmp_path):
+    folder = build(tmp_path, [row("r001")])
+    put_raw(tmp_path, PERSON_FILE)
+    problems = " ".join(rs.check_set(folder)["problems"])
+    assert "Priya" not in problems and "no id yet" in problems
+
+
+@pytest.mark.parametrize("value", ["=cmd|' /C calc'!A0", "+1+1", "-2", "@SUM(A1)"])
+def test_cells_that_start_like_a_spreadsheet_formula_are_neutralised(value):
+    assert rs.safe_cell(value).startswith("'") and rs.safe_cell(value)[1:] == value
+    assert rs.safe_cell("plain.txt") == "plain.txt"
+
+
+def test_a_file_name_that_looks_like_a_formula_is_neutralised_in_the_map(tmp_path):
+    folder = put_raw(tmp_path, "=HYPERLINK(1).txt")
+    rs.make_sheet(folder)
+    cells = [r[1] for r in csv.reader(open(tmp_path / "_id_map.csv", encoding="utf-8"))][1:]
+    assert cells and all(not c.startswith(("=", "+", "-", "@")) for c in cells)
+
+
+def test_prepare_real_sheet_prints_ids_and_counts_only(tmp_path, capsys):
+    from evaluation.real import prepare_real
+    folder = put_raw(tmp_path, PERSON_FILE)
+    prepare_real.main(["sheet", "--dir", folder])
+    prepare_real.main(["check", "--dir", folder])
+    assert "Priya" not in capsys.readouterr().out

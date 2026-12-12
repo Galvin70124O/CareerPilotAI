@@ -5,6 +5,7 @@ The real-resume test set (folder resumes_real/, git-ignored: it holds personal d
       raw/                 r001.pdf r002.docx r003.txt   originals, never edited
       clean/               r001.txt ...                   text from the app's own reader, personal details removed
       labels.csv           id,label,also_ok,level,source,consent,notes   (you fill it in)
+      _id_map.csv          id,original file name: the ONLY place the original names are kept (never printed)
       labels_allowed.txt   the 49 labels you may use (copy from it, no typos)
       redact_names.txt     one name per line to remove: your own, friends', college, city
       MANIFEST.sha256      written by `freeze`; the evaluation refuses a set that no longer matches it
@@ -30,6 +31,8 @@ ID_PATTERN = re.compile(r"^r\d{3,}$")
 MAX_ALSO_OK = 2
 MIN_PER_CLASS = 5                               # per-class results need at least this many resumes
 MANIFEST = "MANIFEST.sha256"
+ID_MAP = "_id_map.csv"
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")   # a spreadsheet would run a cell that starts like this
 PHONE_MIN_DIGITS = 10                           # fewer digits than a mobile number: probably a year range or a mark
 FIRST_LINE_MAX_WORDS = 4                        # a name line is short
 
@@ -73,19 +76,57 @@ def make_sheet(real_dir):
     if not os.path.exists(labels_path):
         with open(labels_path, "w", newline="", encoding="utf-8") as f:
             csv.writer(f).writerow(HEADER)
+    renamed = give_ids(real_dir)
     known = {row["id"] for row in read_labels(real_dir)}
     added = [stem for stem in sorted(raw_files(real_dir)) if stem not in known]
     with open(labels_path, "a", newline="", encoding="utf-8") as f:
         csv.writer(f).writerows([[stem] + [""] * (len(HEADER) - 1) for stem in added])
-    return {"added": added}
+    return {"added": added, "renamed": renamed}
+
+
+def safe_cell(value):
+    """A cell a spreadsheet will show as text, never run as a formula (the OWASP 'CSV injection' fix)."""
+    return "'" + value if value.startswith(FORMULA_STARTS) else value
+
+
+def unnamed_raw(real_dir):
+    """File names in raw/ that are not ids yet. Callers print their COUNT, never the names."""
+    folder = path_in(real_dir, "raw")
+    if not os.path.isdir(folder):
+        return []
+    return [n for n in sorted(os.listdir(folder)) if os.path.isfile(path_in(folder, n))
+            and not ID_PATTERN.match(os.path.splitext(n)[0])]
+
+
+def give_ids(real_dir):
+    """Rename every raw file whose name is not an id (r001, r002 ...) and note old -> new in _id_map.csv, which
+    stays inside this folder. A person's file name is personal data: after this it appears nowhere else."""
+    todo = unnamed_raw(real_dir)
+    if not todo:
+        return 0
+    used = [int(i[1:]) for i in list(raw_files(real_dir)) + [r["id"] for r in read_labels(real_dir)] if ID_PATTERN.match(i)]
+    number = max(used, default=0)
+    map_path = path_in(real_dir, ID_MAP)
+    fresh = not os.path.exists(map_path)
+    with open(map_path, "a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if fresh:
+            writer.writerow(["id", "original_file"])
+        for name in todo:
+            number += 1
+            new_name = f"r{number:03d}" + os.path.splitext(name)[1].lower()
+            os.rename(path_in(real_dir, "raw", name), path_in(real_dir, "raw", new_name))
+            writer.writerow([f"r{number:03d}", safe_cell(name)])
+    return len(todo)
 
 
 def raw_files(real_dir):
-    """{id: file name} for the files in raw/."""
+    """{id: file name} for the files in raw/ that already have an id."""
     folder = path_in(real_dir, "raw")
     if not os.path.isdir(folder):
         return {}
-    return {os.path.splitext(name)[0]: name for name in sorted(os.listdir(folder))}
+    return {os.path.splitext(name)[0]: name for name in sorted(os.listdir(folder))
+            if ID_PATTERN.match(os.path.splitext(name)[0])}
 
 
 def read_labels(real_dir):
@@ -137,6 +178,8 @@ def check_set(real_dir):
         problems += row_problems(row, allowed)
         if row["id"] not in files:
             problems.append(f"{row['id']}: no file in raw/")
+    if unnamed_raw(real_dir):
+        problems.append(f"{len(unnamed_raw(real_dir))} file(s) in raw/ have no id yet: run `sheet` to rename them r001, r002 ...")
     for stem, name in files.items():
         if stem not in {row["id"] for row in rows}:
             problems.append(f"{stem}: file has no row in labels.csv")

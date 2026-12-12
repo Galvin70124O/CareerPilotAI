@@ -20,10 +20,13 @@ from evaluation.real import real_set  # noqa: E402  (needs the project folder on
 
 
 def run_sheet(folder):
-    added = real_set.make_sheet(folder)["added"]
+    result = real_set.make_sheet(folder)
+    added = result["added"]
     print(f"Folders ready in {folder}")
+    if result["renamed"]:
+        print(f"Gave {result['renamed']} file(s) in raw/ an id; the original names are only in _id_map.csv (private, never printed).")
     print(f"Added {len(added)} blank row(s) to labels.csv: {', '.join(added) or 'none'}")
-    print("Next: put resumes in raw/ (r001.pdf, r002.docx ...), fill labels.csv, list names in redact_names.txt, then `check`.")
+    print("Next: put resumes in raw/ (any file name; `sheet` renames them r001, r002 ...), fill labels.csv, list names in redact_names.txt, then `check`.")
     return 0
 
 

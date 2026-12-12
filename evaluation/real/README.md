@@ -13,8 +13,7 @@ git-ignored and must never be committed, pasted into a chat or shared.
 - Decide the label BEFORE you run the model on the file, and never relabel after you have seen the model's answer.
 
 ## 2. Name and place the files
-`resumes_real/raw/r001.pdf`, `r002.docx`, `r003.txt` ... ids are `r` plus 3 digits in order of arrival, never the person's name.
-Keep any id-to-person note outside the repo folder.
+Drop the files into `resumes_real/raw/` under any name. `prepare_real.py sheet` renames each one to `r001.pdf`, `r002.docx` ... (an `r` plus 3 digits, in order of arrival) and writes old name -> id into `resumes_real/_id_map.csv`. That map is the only place the original names live: it is never printed, and it is inside the git-ignored folder. Every message and `labels.csv` use ids only.
 
 ## 3. Label (`resumes_real/labels.csv`, open in Excel or a text editor)
 | column | what to put |
