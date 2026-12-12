@@ -75,3 +75,18 @@ def test_typed_text_over_the_character_cap_is_refused():
     client = app.app.test_client()
     page = client.post("/", data={"input_text": "python " * (app.MAX_SIMULATE_TEXT // 6 + 10)}).get_data(as_text=True)
     assert app.TYPED_TOO_LONG in page
+
+
+def test_ipv6_addresses_in_one_64_share_one_allowance():
+    """One IPv6 visitor controls a whole /64: rotating the last 64 bits must not give a new allowance."""
+    assert all(allow(f"2001:db8:1:2::{i:x}", now=0) for i in range(1, LIMIT + 1))
+    assert not allow("2001:db8:1:2:aaaa:bbbb:cccc:dddd", now=1)
+    assert allow("2001:db8:1:3::1", now=1)          # a different /64 is a different visitor
+
+
+def test_a_full_table_forgets_only_expired_visitors():
+    rate_limit.clear()
+    for i in range(rate_limit.MAX_IPS):
+        allow(f"10.{i // 65536}.{i // 256 % 256}.{i % 256}", now=0)
+    assert all(allow("9.9.9.9", now=1000) for _ in range(LIMIT))   # triggers the sweep; old entries expired
+    assert not allow("9.9.9.9", now=1001)                           # the active visitor was NOT forgotten

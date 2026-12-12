@@ -5,6 +5,7 @@ per WINDOW seconds; after that the route answers 429 "Too many requests" until t
 How it works: we keep the times of each IP's recent requests in a queue. On every request we
 drop the times older than WINDOW seconds, then count what is left.
 """
+import ipaddress
 import logging
 import os
 import time
@@ -24,14 +25,25 @@ def allow(ip, now=None):
     """True if this IP may make another request now (and records it)."""
     now = time.monotonic() if now is None else now
     if len(_recent) > MAX_IPS:      # keeps memory bounded if many different IPs show up
-        _recent.clear()
-    times = _recent[ip]
+        for key in [k for k, t in _recent.items() if not t or t[-1] <= now - WINDOW]:
+            del _recent[key]        # forget only visitors with no request in the window
+        if len(_recent) > MAX_IPS:  # shortcut: MAX_IPS visitors all active at once, so start over
+            _recent.clear()
+    times = _recent[_visitor(ip)]
     while times and times[0] <= now - WINDOW:
         times.popleft()
     if len(times) >= LIMIT:
         return False
     times.append(now)
     return True
+
+
+def _visitor(ip):
+    """One visitor, one key. An IPv6 visitor owns a whole /64 (2^64 addresses), so the key is the /64."""
+    try:
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ":" in ip else ip
+    except ValueError:
+        return ip
 
 
 def client_ip(request):
