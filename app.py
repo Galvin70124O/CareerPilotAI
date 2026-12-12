@@ -11,6 +11,7 @@ from pypdf import PdfReader
 
 from features import rate_limit
 from features.careers import display_name
+from features.confidence import is_not_sure
 from features.compare import compare_versions, snapshot
 from features.courses import recommend_courses
 from features.ranking import PROFILES, fresher_roles, rank_careers
@@ -178,6 +179,7 @@ def home():
     top_careers = []     # [{"career": ..., "percent": ...}, ...]
     fresher = []         # "Fresher roles that fit you" (new careers, features/ranking.py)
     insights = None      # evidence tags, readiness, low-info warning (uploaded resumes only)
+    not_sure = False     # uploaded resume whose top match is below the confidence threshold (features/confidence.py)
     job_results = []     # live jobs; None means the jobs API failed
     skill_gap = None     # result of analyze_skill_gap for the top career
     resume_score = None  # result of score_resume (only for uploaded resumes)
@@ -226,6 +228,7 @@ def home():
 
         if text_to_predict:
             top_careers = predict_top_careers(text_to_predict)
+            not_sure = is_not_sure(top_careers, source == "resume")
             fresher = fresher_roles(text_to_predict, top_careers)
             skill_gap = analyze_skill_gap(top_careers[0]["career"], text_to_predict)
             why_terms = top_careers[0]["why_terms"]
@@ -248,6 +251,7 @@ def home():
         top_careers=top_careers,
         fresher_roles=fresher,
         insights=insights,
+        not_sure=not_sure,
         readiness_rule=RULE,
         job_results=job_results,
         jobs_unavailable=job_results is None,
@@ -300,6 +304,7 @@ def report_data(text, is_resume, source_label, jd="", compare=None):
     return {
         "source_label": source_label,
         "top_careers": top_careers,
+        "not_sure": is_not_sure(top_careers, is_resume),
         "fresher_roles": fresher,
         "why_terms": top_careers[0]["why_terms"],
         "resume_score": score_resume(text, career) if is_resume else None,
