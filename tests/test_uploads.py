@@ -57,3 +57,65 @@ def test_text_over_the_character_cap_is_refused():
     big = (RESUME_LINE + "\n") * (app.MAX_SIMULATE_TEXT // len(RESUME_LINE) + 5)
     text, error = app.read_upload(storage(big.encode(), "cv.txt"))
     assert (text, error) == ("", app.TOO_LONG)
+
+
+# ---- DOCX ----
+import zipfile
+
+from docx import Document
+
+
+def docx_bytes(build):
+    document = Document()
+    build(document)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def test_docx_text_in_tables_is_read_in_document_order():
+    def build(doc):
+        doc.add_paragraph("Alex Morgan")
+        table = doc.add_table(rows=2, cols=2)
+        table.cell(0, 0).text = "Skills"
+        table.cell(0, 1).text = "Python, SQL"
+        table.cell(1, 0).text = "Education"
+        table.cell(1, 1).text = "B.E. CSE"
+        doc.add_paragraph("Projects: Flask app")
+
+    text = app.extract_text_from_resume(storage(docx_bytes(build), "cv.docx"))
+    assert text.splitlines() == ["Alex Morgan", "Skills", "Python, SQL", "Education", "B.E. CSE", "Projects: Flask app"]
+
+
+def test_docx_merged_and_nested_table_cells_are_read_once():
+    def build(doc):
+        table = doc.add_table(rows=2, cols=2)
+        table.cell(0, 0).merge(table.cell(0, 1)).text = "Technical Skills"
+        inner = table.cell(1, 0).add_table(rows=1, cols=1)
+        inner.cell(0, 0).text = "Docker"
+        table.cell(1, 1).text = "Kubernetes"
+
+    text = app.extract_text_from_resume(storage(docx_bytes(build), "cv.docx"))
+    assert text.count("Technical Skills") == 1
+    assert "Docker" in text and "Kubernetes" in text
+
+
+def test_docx_that_expands_too_much_is_refused():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"0" * (app.MAX_DOCX_UNZIPPED + 1))   # ~25 KB once compressed
+    assert len(buffer.getvalue()) < 100_000
+    assert app.read_upload(storage(buffer.getvalue(), "bomb.docx")) == ("", app.TOO_LONG)
+
+
+def test_docx_with_too_many_entries_is_refused():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for number in range(app.MAX_DOCX_ENTRIES + 1):
+            archive.writestr(f"f{number}.txt", b"x")
+    assert app.read_upload(storage(buffer.getvalue(), "many.docx")) == ("", app.TOO_LONG)
+
+
+def test_a_docx_that_is_not_a_zip_still_gets_the_could_not_open_message():
+    text, error = app.read_upload(storage(b"not a zip", "fake.docx"))
+    assert text == "" and "Could not open" in error

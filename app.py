@@ -4,7 +4,9 @@ import logging
 import os
 import sklearn
 from werkzeug.utils import secure_filename
+import zipfile
 from docx import Document
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from features import rate_limit
@@ -33,6 +35,8 @@ MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
 MAX_PDF_PAGES = 20
+MAX_DOCX_ENTRIES = 500                # files inside the .docx zip (a normal resume has about 15)
+MAX_DOCX_UNZIPPED = 25 * 1024 * 1024  # bytes once unzipped
 TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
             "Upload just your resume.")
 
@@ -81,10 +85,33 @@ def extract_text_from_resume(file_storage):
                 raise ResumeTooLong
     elif ext == ".docx":
         file_storage.seek(0)
-        document = Document(file_storage)
-        for para in document.paragraphs:
-            text += para.text + "\n"
+        check_docx_size(file_storage)
+        text = "\n".join(docx_lines(Document(file_storage))) + "\n"
     return text.strip()
+
+
+def check_docx_size(file_storage):
+    """A .docx is a zip: refuse one that would expand into a huge amount of data (a "zip bomb").
+    The sizes come from the zip's own table; zipfile never reads more than a file's declared size."""
+    entries = zipfile.ZipFile(file_storage).infolist()      # BadZipFile for a fake .docx -> "Could not open"
+    if len(entries) > MAX_DOCX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_DOCX_UNZIPPED:
+        raise ResumeTooLong
+    file_storage.seek(0)
+
+
+def docx_lines(container):
+    """Every line of text in document order: paragraphs, and table cells (also nested tables).
+    A merged cell shows up several times in table.rows, so each cell is read once."""
+    for item in container.iter_inner_content():
+        if isinstance(item, Paragraph):
+            yield item.text
+            continue
+        seen = set()
+        for row in item.rows:
+            for cell in row.cells:
+                if cell._tc not in seen:        # python-docx has no public "is this cell merged" check
+                    seen.add(cell._tc)
+                    yield from docx_lines(cell)
 
 
 def read_upload(file_storage):
