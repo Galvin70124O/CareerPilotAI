@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # not ubuntu-latest: 26.04 has no Python 3.12.6 build
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
