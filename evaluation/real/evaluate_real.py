@@ -82,6 +82,9 @@ def main(argv=None, predict=None):
     args = parser.parse_args(argv)
     predict = predict or app_predict
     folder, preliminary = args.dir, args.unfrozen
+    problem = real_set.folder_problem(folder)
+    if problem:
+        return refuse([problem])
 
     problems = real_set.check_set(folder)["problems"]
     if problems:

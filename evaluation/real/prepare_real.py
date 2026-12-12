@@ -72,6 +72,10 @@ def main(argv=None):
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--dir", default=real_set.DEFAULT_DIR, help="the resumes_real folder (default: ./resumes_real)")
     args = parser.parse_args(argv)
+    problem = real_set.folder_problem(args.dir)
+    if problem:
+        print("Refused:", problem)
+        return 2
     return COMMANDS[args.command](args.dir)
 
 

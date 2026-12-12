@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import os
 import re
+import subprocess
 
 from features.evidence import heading_of
 from features.ranking import PROFILES
@@ -47,6 +48,24 @@ NAME_LINE = re.compile(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z.]+){1,2}$")
 # words that make a capitalised two-word line a section heading ("Career Objective"), not a name
 HEADING_WORDS = {"summary", "objective", "profile", "skills", "projects", "education", "experience", "certifications",
                  "achievements", "details", "career", "professional", "technical", "personal", "contact", "declaration"}
+
+
+def folder_problem(folder):
+    """Why this folder must not hold resumes, or "". A folder inside the repo is only allowed when git already
+    ignores it: otherwise `git add -A` would commit personal data. Folders outside the repo are fine."""
+    inside = os.path.realpath(folder)
+    root = os.path.realpath(PROJECT_DIR)
+    if os.path.commonpath([inside, root]) != root:
+        return ""
+    probe = os.path.join(inside, "labels.csv")               # a file in the folder is ignored iff the folder is
+    try:
+        ignored = subprocess.run(["git", "check-ignore", "-q", probe], cwd=root, capture_output=True).returncode == 0
+    except OSError:
+        return "this folder is inside the repo and git is not available to check that it is git-ignored"
+    if ignored:
+        return ""
+    return ("this folder is inside the repo but NOT git-ignored, so its resumes could be committed. "
+            "Use the default resumes_real/, add the folder to .gitignore, or pick a folder outside the repo")
 
 
 def path_in(real_dir, *parts):

@@ -157,3 +157,35 @@ def test_the_real_model_scores_a_real_set(tmp_path, card, capsys):
     prepare_real.main(["--dir", folder, "clean"])
     assert evaluate_real.main(["--dir", folder, "--card", card, "--unfrozen"]) == 0
     assert "top-1" in capsys.readouterr().out.lower()
+
+
+# ---- audit F8: a --dir inside the repo must already be git-ignored ----
+import subprocess
+
+
+@pytest.fixture
+def fake_repo(tmp_path, monkeypatch):
+    """A throwaway git repo that ignores only /resumes_real/, standing in for the project."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".gitignore").write_text("/resumes_real/\n", encoding="utf-8")
+    monkeypatch.setattr(rs, "PROJECT_DIR", str(repo))
+    return repo
+
+
+@pytest.mark.parametrize("main", [prepare_real.main, lambda argv: evaluate_real.main(argv)])
+def test_a_folder_inside_the_repo_that_git_does_not_ignore_is_refused(fake_repo, main, capsys):
+    folder = fake_repo / "real_v2"
+    argv = ["sheet", "--dir", str(folder)] if main is prepare_real.main else ["--dir", str(folder)]
+    assert main(argv) == 2
+    assert not folder.exists()                                   # nothing was created there
+    assert "git-ignored" in capsys.readouterr().out
+
+
+def test_a_folder_inside_the_repo_that_git_ignores_is_allowed(fake_repo):
+    assert prepare_real.main(["sheet", "--dir", str(fake_repo / "resumes_real")]) == 0
+
+
+def test_a_folder_outside_the_repo_is_allowed(fake_repo, tmp_path):
+    assert prepare_real.main(["sheet", "--dir", str(tmp_path / "elsewhere")]) == 0
