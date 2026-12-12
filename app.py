@@ -415,6 +415,37 @@ def api_compare():
     return jsonify({**comparison(text, predict_top_careers(text), new_text), "after_text": after_text})
 
 
+# Everything the page loads: its own files, Google Fonts (Newsreader), data: images. Nothing inline, no eval.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",   # the mic is the voice input
+}
+
+
+@app.after_request
+def add_security_headers(response):
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if os.environ.get("RENDER") == "true":      # Render serves everything over HTTPS; local http must not get HSTS
+        response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
+    return response
+
+
 @app.errorhandler(413)
 def too_large(error):
     """A request over MAX_CONTENT_LENGTH (the page's own 2 MB check normally stops this first)."""
