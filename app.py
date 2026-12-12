@@ -37,7 +37,8 @@ MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
 MAX_PDF_PAGES = 20
-MAX_DOCX_ENTRIES = 500                # files inside the .docx zip (a normal resume has about 15)
+MAX_PDF_CONTENT_BYTES = 600_000       # drawing data across all pages, once decompressed (~2 s worst case to read)
+MAX_DOCX_ENTRIES = 500               # files inside the .docx zip (a normal resume has about 15)
 MAX_DOCX_UNZIPPED = 25 * 1024 * 1024  # bytes once unzipped
 MAX_DOCX_LINES = 5000                 # paragraphs + table cells read (a long resume has a few hundred); bounds the CPU cost
 TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
@@ -80,7 +81,12 @@ def extract_text_from_resume(file_storage):
         pdf_reader = PdfReader(file_storage)
         if len(pdf_reader.pages) > MAX_PDF_PAGES:    # a resume is a few pages; stops a huge PDF tying up the worker
             raise ResumeTooLong
-        for page in pdf_reader.pages:
+        pages = list(pdf_reader.pages)
+        # A tiny PDF can point every page at one huge drawing stream; extract_text then takes minutes.
+        # Real resume pages have 10-100 KB of drawing data, so the whole file gets a small budget.
+        if sum(drawing_bytes(page) for page in pages) > MAX_PDF_CONTENT_BYTES:
+            raise ResumeTooLong
+        for page in pages:
             page_text = page.extract_text()          # once per page: it is the slow call
             if page_text:
                 text += page_text + "\n"
@@ -91,6 +97,15 @@ def extract_text_from_resume(file_storage):
         check_docx_size(file_storage)
         text = docx_text(Document(file_storage))
     return text.strip()
+
+
+def drawing_bytes(page):
+    """Size of a page's drawing data once decompressed. Reads the raw stream(s): page.get_contents()
+    would parse every operator, which is the slow work this check exists to avoid."""
+    contents = page.get("/Contents")
+    contents = contents.get_object() if contents is not None else None
+    streams = contents if isinstance(contents, list) else [contents]
+    return sum(len(s.get_object().get_data()) for s in streams if s is not None)
 
 
 def check_docx_size(file_storage):

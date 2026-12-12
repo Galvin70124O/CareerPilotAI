@@ -48,6 +48,9 @@ def test_each_pdf_page_is_extracted_once(monkeypatch):
             calls.append(1)
             return self.page.extract_text()
 
+        def get(self, key, default=None):
+            return self.page.get(key, default)
+
     monkeypatch.setattr(PdfReader, "pages", property(lambda self: [CountingPage(p) for p in original(self)]))
     app.read_upload(storage(pdf_with_pages(3), "cv.pdf"))
     assert len(calls) == 3
@@ -145,3 +148,34 @@ def test_docx_with_endless_empty_paragraphs_is_refused_early():
     text, error = app.read_upload(storage(docx_bytes(build), "cv.docx"))
     assert error == app.TOO_LONG
     assert time.monotonic() - start < 5
+
+
+def heavy_pdf(pages, stream_bytes):
+    """A tiny PDF whose `pages` pages all point at ONE big content stream: small file, slow to read."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    writer = PdfWriter()
+    font = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                                NameObject("/Subtype"): NameObject("/Type1"),
+                                                NameObject("/BaseFont"): NameObject("/Helvetica")}))
+    stream = DecodedStreamObject()
+    unit = b"1 0 0 1 10 10 Tm\n"
+    stream.set_data(b"BT /F1 12 Tf ET\n" + unit * (stream_bytes // len(unit)))
+    contents = writer._add_object(stream.flate_encode())
+    for _ in range(pages):
+        page = writer.add_blank_page(612, 792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        page[NameObject("/Contents")] = contents
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+def test_pdf_with_a_huge_content_stream_is_refused_before_it_is_parsed():
+    """5 KB file, 2 MB of drawing operators on each of 20 pages: took minutes to read."""
+    data = heavy_pdf(pages=app.MAX_PDF_PAGES, stream_bytes=2_000_000)
+    assert len(data) < 20_000
+    start = time.monotonic()
+    text, error = app.read_upload(storage(data, "cv.pdf"))
+    assert error == app.TOO_LONG
+    assert time.monotonic() - start < 3
