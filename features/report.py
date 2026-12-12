@@ -135,7 +135,11 @@ def build_report_pdf(report):
     best = careers[0]
     pdf.heading("Career matches")
     insights = report.get("insights")
-    if insights and insights["low_info"]:
+    if report.get("not_sure"):      # features/confidence.py
+        pdf.paragraph(f"Note: best guess, not a sure match. {best['label']} came first at {best['percent']}%, below the "
+                      "confidence we need to call it. The sections below follow the best guess.", size=9, color=TEXT)
+        pdf.ln(1)
+    elif insights and insights["low_info"]:
         pdf.paragraph("Note: " + insights["low_info"]["message"], size=9, color=TEXT)
         pdf.ln(1)
     pdf.paragraph(f"Recommended career path: {best['label']} ({best['percent']}% confidence, {best['band']} match)", size=10.5, color=TEXT, style="B")

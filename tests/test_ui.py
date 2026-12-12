@@ -67,8 +67,12 @@ def test_top_bar_has_brand_dark_mode_toggle_and_github(monkeypatch):
 
 def test_theme_is_set_before_paint_from_saved_choice_or_system(monkeypatch):
     head = page(monkeypatch).split("</head>")[0]
-    assert 'localStorage.getItem("theme")' in head
-    assert "prefers-color-scheme: dark" in head
+    # a plain (not defer/async) script in <head> runs before the first paint; it is a file because the CSP forbids inline scripts
+    assert re.search(r'<script src="/static/js/theme-init\.js"></script>', head)
+    with open("static/js/theme-init.js", encoding="utf-8") as f:
+        script = f.read()
+    assert 'localStorage.getItem("theme")' in script
+    assert "prefers-color-scheme: dark" in script
 
 
 def test_upload_zone(monkeypatch):

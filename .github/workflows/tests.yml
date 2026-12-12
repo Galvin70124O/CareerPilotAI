@@ -1,0 +1,23 @@
+# Runs the pytest suite on every push to main and on every pull request.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04   # not ubuntu-latest: 26.04 has no Python 3.12.6 build
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.6"   # same as render.yaml and .python-version (model.pkl is pickled with it)
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q

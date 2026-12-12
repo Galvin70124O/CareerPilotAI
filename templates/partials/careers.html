@@ -6,7 +6,14 @@
       <p class="card-subtitle">{{ "How closely your resume matches each career" if source == "resume" else "How closely your skills match each career" }}</p>
     </div>
   </header>
-  {% if insights and insights.low_info %}
+  {% if not_sure %}
+    {# Top match below the confidence threshold (features/confidence.py). Every card below stays: they follow the best guess #}
+    <div class="note" role="note" data-not-sure>
+      {{ icon("alert", 16) }}
+      <p><strong>Best guess, not a sure match.</strong> {{ top_careers[0].label }} came first at {{ top_careers[0].percent }}%,
+        which is below the confidence we need to call it. Here are your top 3. The sections below follow the best guess.</p>
+    </div>
+  {% elif insights and insights.low_info %}
     {# Top two careers under 10 points apart (features/readiness.py: low_information) #}
     <div class="note" role="note">
       {{ icon("alert", 16) }}

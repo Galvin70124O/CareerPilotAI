@@ -4,11 +4,15 @@ import logging
 import os
 import sklearn
 from werkzeug.utils import secure_filename
+import zipfile
 from docx import Document
+from docx.table import _Cell
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from features import rate_limit
 from features.careers import display_name
+from features.confidence import is_not_sure
 from features.compare import compare_versions, snapshot
 from features.courses import recommend_courses
 from features.ranking import PROFILES, fresher_roles, rank_careers
@@ -32,6 +36,18 @@ MAX_FILE_BYTES = 2 * 1024 * 1024      # 2MB per uploaded resume, checked in read
 MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
+TYPED_TOO_LONG = "That text is too long. Paste only your skills or resume text."
+MAX_PDF_PAGES = 20
+MAX_PDF_CONTENT_BYTES = 600_000       # drawing data across all pages, once decompressed (~2 s worst case to read)
+MAX_DOCX_ENTRIES = 500               # files inside the .docx zip (a normal resume has about 15)
+MAX_DOCX_UNZIPPED = 25 * 1024 * 1024  # bytes once unzipped
+MAX_DOCX_LINES = 5000                 # paragraphs + table cells read (a long resume has a few hundred); bounds the CPU cost
+TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
+            "Upload just your resume.")
+
+
+class ResumeTooLong(Exception):
+    """An upload over the page or character limit."""
 # "Try with a sample resume" analyzes this built-in, fictional resume
 SAMPLE_RESUME_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_resume.txt")
 SAMPLE_RESUME_NAME = "Sample resume (Alex Morgan)"
@@ -64,15 +80,67 @@ def extract_text_from_resume(file_storage):
         text = file_storage.read().decode('utf-8', errors='ignore')
     elif ext == ".pdf":
         pdf_reader = PdfReader(file_storage)
-        for page in pdf_reader.pages:
-            if page.extract_text():
-                text += page.extract_text() + "\n"
+        if len(pdf_reader.pages) > MAX_PDF_PAGES:    # a resume is a few pages; stops a huge PDF tying up the worker
+            raise ResumeTooLong
+        pages = list(pdf_reader.pages)
+        # A tiny PDF can point every page at one huge drawing stream; extract_text then takes minutes.
+        # Real resume pages have 10-100 KB of drawing data, so the whole file gets a small budget.
+        if sum(drawing_bytes(page) for page in pages) > MAX_PDF_CONTENT_BYTES:
+            raise ResumeTooLong
+        for page in pages:
+            page_text = page.extract_text()          # once per page: it is the slow call
+            if page_text:
+                text += page_text + "\n"
+            if len(text) > MAX_SIMULATE_TEXT:
+                raise ResumeTooLong
     elif ext == ".docx":
         file_storage.seek(0)
-        document = Document(file_storage)
-        for para in document.paragraphs:
-            text += para.text + "\n"
+        check_docx_size(file_storage)
+        text = docx_text(Document(file_storage))
     return text.strip()
+
+
+def drawing_bytes(page):
+    """Size of a page's drawing data once decompressed. Reads the raw stream(s): page.get_contents()
+    would parse every operator, which is the slow work this check exists to avoid."""
+    contents = page.get("/Contents")
+    contents = contents.get_object() if contents is not None else None
+    streams = contents if isinstance(contents, list) else [contents]
+    return sum(len(s.get_object().get_data()) for s in streams if s is not None)
+
+
+def check_docx_size(file_storage):
+    """A .docx is a zip: refuse one that would expand into a huge amount of data (a "zip bomb").
+    The sizes come from the zip's own table; zipfile never reads more than a file's declared size."""
+    entries = zipfile.ZipFile(file_storage).infolist()      # BadZipFile for a fake .docx -> "Could not open"
+    if len(entries) > MAX_DOCX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_DOCX_UNZIPPED:
+        raise ResumeTooLong
+    file_storage.seek(0)
+
+
+def docx_lines(container):
+    """Every line of text in document order: paragraphs, and table cells (also nested tables).
+    Cells are read straight from the XML (not table.rows / row.cells): row.cells repeats a cell once per
+    gridSpan, and a tiny file can claim a span of 2 billion. A "continue" cell is the lower part of a
+    vertical merge, already read from the cell above."""
+    for item in container.iter_inner_content():
+        if isinstance(item, Paragraph):
+            yield item.text
+            continue
+        for tr in item._tbl.tr_lst:
+            for tc in tr.tc_lst:
+                if tc.vMerge != "continue":
+                    yield from docx_lines(_Cell(tc, item))
+
+
+def docx_text(document):
+    """All the text of a .docx, refusing one with more than MAX_DOCX_LINES paragraphs and cells."""
+    lines = []
+    for line in docx_lines(document):
+        lines.append(line)
+        if len(lines) > MAX_DOCX_LINES:
+            raise ResumeTooLong
+    return "\n".join(lines) + "\n"
 
 
 def read_upload(file_storage):
@@ -87,9 +155,13 @@ def read_upload(file_storage):
         return "", UPLOAD_RULE
     try:
         text = extract_text_from_resume(file_storage)
+    except ResumeTooLong:
+        return "", TOO_LONG
     except Exception:   # a damaged or fake PDF/DOCX: log it, don't show the library's message
         logger.warning("Could not read an uploaded %s file", os.path.splitext(file_storage.filename)[1], exc_info=True)
         return "", "Could not open this file. Check it is a real PDF, DOCX or TXT file."
+    if len(text) > MAX_SIMULATE_TEXT:   # /report and /api/* refuse more than this, so refuse it up front
+        return "", TOO_LONG
     if not text:
         return "", "Could not read any text from this file (is it a scanned image?)."
     if not looks_like_resume(text):     # an invoice or a letter: say so instead of a report built on nothing
@@ -135,6 +207,7 @@ def home():
     top_careers = []     # [{"career": ..., "percent": ...}, ...]
     fresher = []         # "Fresher roles that fit you" (new careers, features/ranking.py)
     insights = None      # evidence tags, readiness, low-info warning (uploaded resumes only)
+    not_sure = False     # uploaded resume whose top match is below the confidence threshold (features/confidence.py)
     job_results = []     # live jobs; None means the jobs API failed
     skill_gap = None     # result of analyze_skill_gap for the top career
     resume_score = None  # result of score_resume (only for uploaded resumes)
@@ -154,6 +227,9 @@ def home():
 
         if model is None:
             error = MODEL_MISSING_MESSAGE
+
+        elif too_many_requests():   # the whole analysis runs here: it shares the /api limit
+            error = TOO_MANY
 
         # 0) "Try with a sample resume": analyze the built-in sample like an uploaded resume
         elif request.form.get("sample") == "1":
@@ -175,14 +251,18 @@ def home():
 
         # 2) No file: predict from the typed/spoken text
         elif input_text:
-            text_to_predict = input_text
-            source = "text"
+            if len(input_text) > MAX_SIMULATE_TEXT:     # same cap as /report and /api/*
+                error = TYPED_TOO_LONG
+            else:
+                text_to_predict = input_text
+                source = "text"
 
         else:
             error = "Please upload a resume or type some skills first."
 
         if text_to_predict:
             top_careers = predict_top_careers(text_to_predict)
+            not_sure = is_not_sure(top_careers, source == "resume")
             fresher = fresher_roles(text_to_predict, top_careers)
             skill_gap = analyze_skill_gap(top_careers[0]["career"], text_to_predict)
             why_terms = top_careers[0]["why_terms"]
@@ -205,6 +285,7 @@ def home():
         top_careers=top_careers,
         fresher_roles=fresher,
         insights=insights,
+        not_sure=not_sure,
         readiness_rule=RULE,
         job_results=job_results,
         jobs_unavailable=job_results is None,
@@ -257,6 +338,7 @@ def report_data(text, is_resume, source_label, jd="", compare=None):
     return {
         "source_label": source_label,
         "top_careers": top_careers,
+        "not_sure": is_not_sure(top_careers, is_resume),
         "fresher_roles": fresher,
         "why_terms": top_careers[0]["why_terms"],
         "resume_score": score_resume(text, career) if is_resume else None,
@@ -302,9 +384,7 @@ def download_report():
 
 def too_many_requests():
     """True if this visitor is over the /api rate limit (features/rate_limit.py)."""
-    # On Render, Cloudflare puts the visitor's real IP in True-Client-IP; remote_addr would be the proxy
-    ip = request.headers.get("True-Client-IP") or request.remote_addr
-    return not rate_limit.allow(ip)
+    return not rate_limit.allow(rate_limit.client_ip(request))
 
 
 TOO_MANY = "Too many requests. Wait a minute and try again."
@@ -372,6 +452,37 @@ def api_compare():
     # shortcut: a version over the /report text limit is silently left out of the PDF, add a note if people hit it
     after_text = new_text if len(new_text) <= MAX_SIMULATE_TEXT else ""
     return jsonify({**comparison(text, predict_top_careers(text), new_text), "after_text": after_text})
+
+
+# Everything the page loads: its own files, Google Fonts (Newsreader), data: images. Nothing inline, no eval.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",   # the mic is the voice input
+}
+
+
+@app.after_request
+def add_security_headers(response):
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if os.environ.get("RENDER") == "true":      # Render serves everything over HTTPS; local http must not get HSTS
+        response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
+    return response
 
 
 @app.errorhandler(413)

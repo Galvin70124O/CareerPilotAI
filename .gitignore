@@ -19,6 +19,11 @@ data/resumes.parquet
 
 # Secrets / local settings
 .env
+secrets.toml
+.streamlit/secrets.toml
+
+# Packed copy of the code (can contain anything in the tree)
+repomix-output.*
 
 # Local tool output (Impeccable design config, Graphify knowledge graph)
 .impeccable/
@@ -38,3 +43,11 @@ docs/progress.md
 
 # playwright-cli downloads and snapshots
 .playwright-cli/
+
+# planning-with-files (local audit notes)
+/task_plan.md
+/findings.md
+/progress.md
+
+# Real resumes for the frozen test set: personal data, never commit
+/resumes_real/
