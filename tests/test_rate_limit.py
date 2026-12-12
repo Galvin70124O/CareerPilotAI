@@ -58,3 +58,20 @@ def test_on_render_without_the_header_falls_back_to_the_socket_address(monkeypat
     for _ in range(LIMIT):
         rate_limit.allow("127.0.0.1")
     assert client.post("/api/simulate", json={}).status_code == 429
+
+
+def test_the_home_page_upload_and_typed_text_share_the_limit():
+    """POST / runs the whole analysis (the heaviest request), so it is limited like /api/*."""
+    client = app.app.test_client()
+    for _ in range(LIMIT):
+        rate_limit.allow("127.0.0.1")
+    response = client.post("/", data={"input_text": "python sql"})
+    assert response.status_code == 200
+    assert "Too many requests" in response.get_data(as_text=True)
+    assert "Matched because" not in response.get_data(as_text=True)    # no analysis was run
+
+
+def test_typed_text_over_the_character_cap_is_refused():
+    client = app.app.test_client()
+    page = client.post("/", data={"input_text": "python " * (app.MAX_SIMULATE_TEXT // 6 + 10)}).get_data(as_text=True)
+    assert app.TYPED_TOO_LONG in page

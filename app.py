@@ -36,6 +36,7 @@ MAX_FILE_BYTES = 2 * 1024 * 1024      # 2MB per uploaded resume, checked in read
 MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
+TYPED_TOO_LONG = "That text is too long. Paste only your skills or resume text."
 MAX_PDF_PAGES = 20
 MAX_PDF_CONTENT_BYTES = 600_000       # drawing data across all pages, once decompressed (~2 s worst case to read)
 MAX_DOCX_ENTRIES = 500               # files inside the .docx zip (a normal resume has about 15)
@@ -227,6 +228,9 @@ def home():
         if model is None:
             error = MODEL_MISSING_MESSAGE
 
+        elif too_many_requests():   # the whole analysis runs here: it shares the /api limit
+            error = TOO_MANY
+
         # 0) "Try with a sample resume": analyze the built-in sample like an uploaded resume
         elif request.form.get("sample") == "1":
             with open(SAMPLE_RESUME_PATH, encoding="utf-8") as f:
@@ -247,8 +251,11 @@ def home():
 
         # 2) No file: predict from the typed/spoken text
         elif input_text:
-            text_to_predict = input_text
-            source = "text"
+            if len(input_text) > MAX_SIMULATE_TEXT:     # same cap as /report and /api/*
+                error = TYPED_TOO_LONG
+            else:
+                text_to_predict = input_text
+                source = "text"
 
         else:
             error = "Please upload a resume or type some skills first."
