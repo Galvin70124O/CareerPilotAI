@@ -480,6 +480,8 @@ SECURITY_HEADERS = {
 def add_security_headers(response):
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    if request.endpoint != "static":            # pages and /api hold resume results: browsers and proxies must not keep them
+        response.headers.setdefault("Cache-Control", "no-store")
     if os.environ.get("RENDER") == "true":      # Render serves everything over HTTPS; local http must not get HSTS
         response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
     return response

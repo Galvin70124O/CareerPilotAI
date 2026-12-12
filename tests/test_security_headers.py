@@ -59,3 +59,14 @@ def test_pages_have_no_executable_inline_script(monkeypatch):
     inline = [m for m in re.findall(r"<script\b([^>]*)>", html) if "src=" not in m and "application/json" not in m]
     assert inline == []
     assert "js/theme-init.js" in html
+
+
+def test_results_are_never_cached_but_static_files_stay_cacheable():
+    sample = client.post("/", data={"sample": "1"})
+    simulate = client.post("/api/simulate", json={})
+    report = client.post("/report", data={"text": "python sql"})
+    for response in (client.get("/"), sample, simulate, report):
+        assert response.headers["Cache-Control"] == "no-store"
+    static = client.get("/static/css/app.css")
+    assert static.status_code == 200
+    assert "no-store" not in static.headers.get("Cache-Control", "")
