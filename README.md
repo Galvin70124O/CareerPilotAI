@@ -8,9 +8,9 @@ A Flask web app that reads your resume (or the skills you type), predicts the ca
 
 Screenshots use the built-in sample resume (`data/sample_resume.txt`) and **sample job data**, because the live jobs list changes every day. The report is drawn as a flight plan. A solid line runs through the skills your resume shows, a dashed line through the ones it doesn't, and the career is where they lead.
 
-| Report, desktop 1280 px, light (sample job data) | Report, desktop 1280 px, dark (sample job data) |
+| Report, desktop 1366 px, light (sample job data) | Report, desktop 1366 px, dark (sample job data) |
 |---|---|
-| ![Report in light mode: the route from resume to career, then the top 3 careers, with sample job data](docs/screenshots/after-result-desktop-light.png) | ![Report in dark mode, with sample job data](docs/screenshots/after-result-desktop-dark.png) |
+| ![Report in light mode: one action to do first, then the route from resume to career, with sample job data](docs/screenshots/after-result-desktop-light.png) | ![Report in dark mode, with sample job data](docs/screenshots/after-result-desktop-dark.png) |
 
 | Report, phone 390 px, light | Report, phone 390 px, dark | The first version |
 |---|---|---|
@@ -32,12 +32,13 @@ More screenshots, including the older designs, are in [`docs/screenshots/`](docs
 |---|---|
 | **One-click resume analysis** | Upload a `.txt`, `.pdf` or `.docx` (max 2 MB). Skills, prediction, score and everything below appear right away. |
 | **Try with a sample resume** | One click analyzes a built-in, fictional resume (`data/sample_resume.txt`), so visitors can see everything without uploading. |
+| **Do this first** | The report opens with one action, then the match, your strongest skills and the missing ones. A jump menu leads to each section. |
 | **Your route** | The 8 key skills of your top career (`skills.json`) as one line from your resume to the career: proven, coursework, claimed, then missing. Each kind has its own marker shape and a printed word. On phones it becomes a vertical list, and screen readers get the same ordered list. |
-| **What closes the gap** | One row per missing skill: its step from the career's roadmap (`roadmaps.json`) and 1–2 free resources (official docs, Kaggle Learn, freeCodeCamp, Microsoft Learn, NPTEL, Khan Academy…). Every link in `courses.json` was checked to return HTTP 200 on 2026-10-20; skills without one get a YouTube search link. The readiness line beside it states what was found, such as "3 key skills proven. Still missing: Machine Learning, R". |
-| **Notes on your resume** | Your own lines with short notes beside them: the skill a line proves, a weak opening, a missing number, or a missing skill the work may have used (`features/notes.py`). Uploaded resumes only. |
-| **Download PDF** | The same report as a PDF, in the page's order and wording, built with fpdf2 at `POST /report`. |
+| **Fix first** | One row per missing skill: its step from the career's roadmap (`roadmaps.json`) and 1–2 free resources (official docs, Kaggle Learn, freeCodeCamp, Microsoft Learn, NPTEL, Khan Academy…). Every link in `courses.json` was checked to return HTTP 200 on 2026-10-20; skills without one get a YouTube search link. Skills no project shows yet are listed below them. |
+| **Notes on your resume** | Your own lines with short notes beside them and the skills marked. Lines to fix come first: a weak opening, a missing number, or a missing skill the work may have used. Lines that already prove a skill are closed behind a count (`features/notes.py`). Uploaded resumes only. |
+| **Download report** | The same report as a PDF, in the page's order and wording, built with fpdf2 at `POST /report`. |
 | **Top 3 careers** | 42 career categories, with match percentages and a plain status. Works for uploaded resumes and for typed or spoken skills (🎤, Chrome). |
-| **Resume Score** | ATS-style score out of 100 with a breakdown (sections, length & readability, action verbs, measurable impact, skill match, red flags), a ✓/✗ checklist and 3–5 tips that quote your resume. Weights live in `SCORE_WEIGHTS` in `features/resume_score.py`. |
+| **Resume Score** | ATS-style score out of 100 with a breakdown (sections, length & readability, action verbs, measurable impact, skill match, red flags). The checks that lost marks are shown with the reasons; the others are one closed row. Weights live in `SCORE_WEIGHTS` in `features/resume_score.py`. |
 | **Try a skill** | Tick missing skills, click Show the change, and see before → after for the top 3 careers, match, key skills and resume score. |
 | **Match a job ad** | Paste a job description and see how well your resume fits it, which skills to work on, and where to name them (`features/jd_match.py`). |
 | **Compare versions** | Upload an edited version of your resume and see what changed in the score, matches, skills and evidence (`features/compare.py`). |
