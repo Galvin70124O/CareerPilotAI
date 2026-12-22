@@ -34,9 +34,10 @@ def build_route(skill_gap, tags, career_label):
     return {"points": points, "lanes": [{"name": kind.capitalize(), "level": LEVELS[kind]} for kind in lane_kinds]}
 
 
-def closing_steps(skill_gap, roadmap, courses):
-    """What closes the gap: {"learn": [{"skill", "step", "resources"}], "last": step or None}.
-    learn is one row per missing skill: its roadmap step and free courses. last is the roadmap's step
+def fix_steps(skill_gap, roadmap, courses, tags):
+    """"Fix first": {"learn": [{"skill", "step", "resources"}], "prove": [names], "last": step or None}.
+    learn is one row per missing skill: its roadmap step and free courses. prove names the skills the resume
+    has but no project or job shows (none for typed skills, tags None). last is the roadmap's step
     that is not about a key skill (a portfolio, a certificate), unless the resume already shows it."""
     steps = {step["skill"]: step for stage in roadmap["stages"] for step in stage["steps"]} if roadmap else {}
     resources = {course["skill"]: course["resources"] for course in courses}
@@ -44,4 +45,6 @@ def closing_steps(skill_gap, roadmap, courses):
     learn = [{"skill": skill, "step": steps.get(skill, {}).get("step"), "resources": resources.get(skill, [])}
              for skill in skill_gap["missing"]]
     extra = [step["step"] for skill, step in steps.items() if skill not in key_skills and not step["done"]]
-    return {"learn": learn, "last": extra[0] if extra else None}
+    unproven = [skill for skill in skill_gap["have"] if tags and tags.get(skill) != PROVEN]
+    prove = [display_skill(s) for s in sorted(unproven, key=lambda s: LEVELS[tags.get(s, CLAIMED)])]
+    return {"learn": learn, "prove": prove, "last": extra[0] if extra else None}

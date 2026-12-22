@@ -99,8 +99,11 @@ def test_sample_button_analyzes_the_sample(monkeypatch):
     assert ">Sample resume: Alex Morgan</p>" in html.split("data-compact-bar")[1]
     assert '<p class="score-figure"><span>91</span> out of 100</p>' in html      # treated like an uploaded resume
     assert "Your route to Data Science</h1>" in html
-    assert "data-match-line>49% match (moderate). 6 of 8 key skills found, 3 proven, 2 missing.</p>" in html
-    assert "data-readiness>3 key skills proven. Still missing: Machine Learning, R</p>" in html
+    top = html.split("data-first-step")[1].split("</dl>")[0]
+    assert "Learn Machine Learning. It is a key skill for Data Science and missing from your resume." in top
+    assert "<dt>49% match, moderate</dt><dd>6 of 8 key skills found</dd>" in top
+    assert "<dt>Strongest skills</dt><dd>Python, SQL, Tableau</dd>" in top
+    assert "<dt>Missing skills</dt><dd>Machine Learning, R</dd>" in top
 
 
 # --- loading steps -----------------------------------------------------------------

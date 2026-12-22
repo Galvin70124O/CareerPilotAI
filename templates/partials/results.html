@@ -1,24 +1,32 @@
 {% from "partials/macros.html" import icon, mark %}
 {#
-  The report, top to bottom:
-    masthead -> route -> what closes the gap -> top 3 careers -> notes on the resume -> score
-    -> "Prepare and apply": what-if, job match, compare, interview practice, jobs (closed until opened)
+  The report, top to bottom (features/report.py prints the same order):
+    masthead -> "Do this first" + summary -> jump menu -> route -> fix first -> top 3 careers -> notes on
+    the resume -> score -> tools: what-if, job match, compare, interview practice, jobs (closed until opened)
+    -> download again
   Typed skills have no notes, score or compare: there is no resume to read.
 #}
 {% set career = top_careers[0].label %}
 {% set is_resume = source == "resume" %}
 
+{# Both buttons submit the one form in the masthead: the second one names it with form= #}
+{% macro download_button(form=None) %}
+  <button type="submit" class="btn btn-secondary" data-download{% if form %} form="{{ form }}"{% endif %}>
+    {{ icon("download", 16, class="btn-icon-idle") }}{{ icon("loader", 16, class="spinner") }}
+    <span data-button-label>Download report</span>
+  </button>
+{% endmacro %}
+
 <section class="report" id="results" tabindex="-1" aria-labelledby="results-title">
   <header class="container masthead" data-compact-bar>
     <div class="masthead-text">
       <h1 class="results-title" id="results-title">Your route to {{ career }}</h1>
-      <p class="lead" data-match-line>{{ match_line }}</p>
       {% set analyzed = (uploaded_name or "Your resume") if is_resume else "Typed skills: " ~ input_text %}
       <p class="masthead-source" data-compact-value title="{{ analyzed }}">{{ analyzed }}</p>
     </div>
     <div class="masthead-actions">
       {# The PDF is built on the server from the same text (POST /report), so it works without JavaScript #}
-      <form method="POST" action="{{ url_for('download_report') }}" class="report-form" data-report-form>
+      <form method="POST" action="{{ url_for('download_report') }}" class="report-form" id="report-form" data-report-form>
         <input type="hidden" name="text" value="{{ simulator_data.text }}">
         <input type="hidden" name="is_resume" value="{{ '1' if is_resume else '0' }}">
         <input type="hidden" name="name" value="{{ uploaded_name }}">
@@ -27,13 +35,10 @@
         {# Filled by app.js after "Compare versions", so the PDF includes the comparison #}
         <input type="hidden" name="compare_text" value="" data-report-compare-text>
         <input type="hidden" name="compare_name" value="" data-report-compare-name>
-        <button type="submit" class="btn btn-secondary" id="download-report">
-          {{ icon("download", 16, class="btn-icon-idle") }}{{ icon("loader", 16, class="spinner") }}
-          <span data-button-label>Download PDF</span>
-        </button>
+        {{ download_button() }}
       </form>
       <button type="button" class="btn btn-secondary" id="edit-skills" aria-expanded="false" aria-controls="analyze-panel">Edit skills</button>
-      <a class="btn btn-primary" href="{{ url_for('home') }}" data-analyze-another>Analyze another</a>
+      <a class="btn btn-secondary" href="{{ url_for('home') }}" data-analyze-another>Analyze another</a>
     </div>
   </header>
 
@@ -42,8 +47,33 @@
     {% include "partials/input_card.html" %}
   </div>
 
-  <section class="field" data-card="route" aria-label="Your route">
-    <div class="container">
+  <section class="container" aria-labelledby="first-title">
+    <div class="first-step">
+      <div>
+        <h2 id="first-title">Do this first</h2>
+        <p data-first-step>{{ first_step.text }}</p>
+      </div>
+      <a class="btn btn-primary" href="{{ '#' ~ first_step.target if first_step.target else url_for('home') }}">{{ first_step.link }}</a>
+    </div>
+    <dl class="summary" data-summary>
+      {% for title, text in summary %}<div><dt>{{ title }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+    </dl>
+  </section>
+
+  <nav class="jump" aria-label="Jump to a section">
+    <ul class="container" role="list">
+      <li><a href="#route">Route</a></li>
+      <li><a href="#fix-first">Fix first</a></li>
+      <li><a href="#careers">Careers</a></li>
+      {% if is_resume %}<li><a href="#notes">Notes</a></li>
+      <li><a href="#score">Score</a></li>{% endif %}
+      <li><a href="#tools">Tools</a></li>
+    </ul>
+  </nav>
+
+  <section class="container" id="route" data-card="route" aria-labelledby="route-title">
+    <h2 class="section-title" id="route-title">Route</h2>
+    <div class="field">
       {% include "partials/route.html" %}
       {% if is_resume %}
         <details class="disclosure route-key">
@@ -55,21 +85,38 @@
             <div><dt>{{ mark("missing") }} Missing</dt><dd>Not found in your resume.</dd></div>
           </dl>
         </details>
+        {% if other_skills %}
+          <details class="disclosure other-skills">
+            <summary><span>Other skills found, {{ other_skills|length }}</span>{{ icon("chevron-down", 16, class="chevron") }}</summary>
+            <p>{% for skill in other_skills %}{{ skill|display_skill }}{{ ", " if not loop.last }}{% endfor %}</p>
+          </details>
+        {% elif not found_skills %}
+          <p class="route-note">No skills from our list were found, but we still analyzed the full text.</p>
+        {% endif %}
+      {% else %}
+        <p class="route-note">Upload a resume to see which skills it proves, notes on your own lines and a score.</p>
       {% endif %}
     </div>
   </section>
 
-  {% include "partials/closing.html" %}
+  {% include "partials/fix_first.html" %}
   {% include "partials/careers.html" %}
   {% if is_resume %}{% include "partials/notes.html" %}{% endif %}
   {% if resume_score %}{% include "partials/resume_score.html" %}{% endif %}
 
-  <section class="container tools" aria-labelledby="tools-title">
-    <h2 class="section-title" id="tools-title">Prepare and apply</h2>
-    {% if skill_gap.missing %}{% include "partials/simulator.html" %}{% endif %}
-    {% include "partials/jd_match.html" %}
-    {% if is_resume %}{% include "partials/compare.html" %}{% endif %}
-    {% if interview %}{% include "partials/interview.html" %}{% endif %}
-    {% include "partials/jobs.html" %}
+  <section class="container" id="tools" aria-labelledby="tools-title">
+    <h2 class="section-title" id="tools-title">Tools</h2>
+    <div class="tools">
+      {% if skill_gap.missing %}{% include "partials/simulator.html" %}{% endif %}
+      {% include "partials/jd_match.html" %}
+      {% if is_resume %}{% include "partials/compare.html" %}{% endif %}
+      {% if interview %}{% include "partials/interview.html" %}{% endif %}
+      {% include "partials/jobs.html" %}
+    </div>
   </section>
+
+  <div class="container report-end">
+    <p>Keep a copy: the same report as a PDF.</p>
+    {{ download_button("report-form") }}
+  </div>
 </section>

@@ -25,22 +25,28 @@ def sample_text():
         return f.read()
 
 
-def test_resume_report_is_a_one_or_two_page_pdf_with_every_section():
+def test_resume_report_is_a_pdf_of_at_most_three_pages_with_every_section():
     response = post_report({"text": sample_text(), "is_resume": "1", "name": "cv.txt"})
     assert response.status_code == 200
     assert response.mimetype == "application/pdf"
     assert response.headers["Content-Disposition"] == 'attachment; filename="careerpilot-report.pdf"'
     assert response.data.startswith(b"%PDF")
     pages, text = pdf_text(response)
-    assert 1 <= pages <= 2
-    for section in ["CareerPilot AI report", "Resume: cv.txt", *PDF_SECTIONS, "91 out of 100", "Fix first",
+    assert 1 <= pages <= 3          # 11 pt text, so it can be read on a phone
+    for section in ["CareerPilot AI report", "Resume: cv.txt", *PDF_SECTIONS, "91 out of 100", "Already working, 3 lines",
+                    "4 checks with full marks",
                     "Learn machine learning with scikit-learn.", "Kaggle Learn: Intro to Machine Learning"]:
         assert section in text, section
 
 
 # The open sections of the report, then the tools that also print
-PDF_SECTIONS = ["Your route to Data Science", "What closes the gap", "Top 3 careers", "Notes on your resume", "Resume score",
-                "Practice interviews"]
+PDF_SECTIONS = ["Your route to Data Science", "Do this first", "Route", "Fix first", "Top 3 careers", "Notes on your resume",
+                "Resume score", "Practice interviews"]
+
+
+def headings(lines):
+    """The section names in the order they appear, each on a line of its own."""
+    return [name for line in lines for name in PDF_SECTIONS if line.startswith(name) and (name != "Route" or line == name)]
 
 
 def test_the_pdf_has_the_pages_order_and_wording(monkeypatch):
@@ -48,21 +54,21 @@ def test_the_pdf_has_the_pages_order_and_wording(monkeypatch):
     page = unescape(app.app.test_client().post("/", data={"sample": "1"}).get_data(as_text=True))
     _, text = pdf_text(post_report({"text": sample_text(), "is_resume": "1", "name": "cv.txt"}))
     flat = " ".join(text.split())
-    body = page.split('<section class="report"')[1]
-    for source in (body, flat):
-        positions = [source.index(name) for name in PDF_SECTIONS]
-        assert positions == sorted(positions)
+    body = re.sub(r"</?mark>", "", page.split('<section class="report"')[1])
+    on_page = [re.sub(r"<[^>]+>", "", title) for title in re.findall(r"<h[123][^>]*>(.*?)</h[123]>", body)]
+    assert headings(on_page) == headings(text.splitlines()) == PDF_SECTIONS
     report = app.analyze(sample_text(), True)
-    same = [report["match_line"], report["insights"]["readiness"]["facts"], report["closing"]["last"], *report["score_tips"]]
+    same = [report["first_step"]["text"], *(words for fact in report["summary"] for words in fact), report["fix"]["last"]]
+    same += report["fix"]["prove"] + [reason for check in report["score_checks"]["lost"] for reason in check["why"]]
     same += [note["text"] for row in report["notes"] for note in row["notes"]] + [row["line"] for row in report["notes"]]
-    same += [item["step"] for item in report["closing"]["learn"]] + [q["question"] for q in report["interview"]]
+    same += [item["step"] for item in report["fix"]["learn"]] + [q["question"] for q in report["interview"]]
     for words in same:
         assert words in body and words in flat, words
 
 
 def test_the_pdf_route_names_every_stop_with_its_state():
     _, text = pdf_text(post_report({"text": sample_text(), "is_resume": "1"}))
-    route = text.split("What closes the gap")[0]
+    route = text.split("Fix first")[0]
     for point in app.analyze(sample_text(), True)["route"]["points"]:
         assert re.search(rf"^{re.escape(point['name'])}\s*{point['state']}$", route, re.M), point["name"]
 
@@ -101,7 +107,8 @@ def test_the_pdf_fits_the_page_for_unusual_resumes(case):
             assert not run.strip() or (0 <= x < right_edge and y > 20), run     # starts on the page, above its edge
     report = app.analyze(text, True)
     flat = " ".join(" ".join(page.extract_text() for page in reader.pages).split())
-    assert report["match_line"] in flat and report["insights"]["readiness"]["facts"] in flat
+    assert report["first_step"]["text"] in flat
+    assert all(title in flat and words in flat for title, words in report["summary"])
     for point in report["route"]["points"]:
         assert point["name"] in flat
 
@@ -141,14 +148,27 @@ def test_download_button_in_the_results_bar(monkeypatch):
     bar = html.split("data-compact-bar")[1].split('id="analyze-panel"')[0]
     form = re.search(r'<form method="POST" action="/report".*?</form>', bar, re.S).group(0)
     assert 'name="text"' in form and '<input type="hidden" name="is_resume" value="1">' in form
-    assert "Download PDF" in form
+    assert "Download report" in form
+
+
+def test_a_second_download_button_ends_the_report_and_sends_the_same_form(monkeypatch):
+    # the same form, so a job ad or a compared version added on the page is in this PDF too
+    monkeypatch.setattr(app, "fetch_job_listings", lambda title, limit=5: [])
+    html = app.app.test_client().post("/", data={"sample": "1"}).get_data(as_text=True)
+    assert html.count("Download report") == 2 and html.count('action="/report"') == 1 and "Download PDF" not in html
+    end = html.split('data-card="jobs"')[1]
+    assert '<button type="submit" class="btn btn-secondary" data-download form="report-form">' in end
+    assert 'id="report-form" data-report-form' in html
+    js = app.app.test_client().get("/static/js/app.js").get_data(as_text=True)
+    assert "event.submitter" in js                  # the button that was pressed shows "Preparing PDF…"
 
 
 def test_no_section_heading_ends_a_page_alone():
-    headings = [*PDF_SECTIONS, "Fix first", "Readiness", "Other skills found", "Match a job ad", "Compare versions"]
+    titles = [*PDF_SECTIONS, "Fix these", "Already working", "Not proven yet", "Before you apply", "Match a job ad",
+              "Compare versions"]
     texts = [sample_text(), *(text for text, _ in EDGE_CASES.values())]
     for text in texts:
         response = post_report({"text": text, "is_resume": "1", "name": "cv.txt"})
         for page in PdfReader(io.BytesIO(response.data)).pages:
             lines = [line for line in page.extract_text().splitlines() if line.strip() and "Page " not in line]
-            assert not any(lines[-1].startswith(h) for h in headings), lines[-1]
+            assert not any(lines[-1].startswith(title) for title in titles), lines[-1]

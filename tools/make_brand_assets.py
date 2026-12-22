@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "static", "img")
 
 INK = "#17201A"           # --ink (light) in static/css/theme.css
-PAPER = "#FAFAFA"         # --bg (light): the page colour behind the ink
+PAPER = "#FBFBF9"         # --bg (light): the page colour behind the ink
 INK_DARK = "#ECEFEC"      # --ink (dark): the mark on dark backgrounds
 
 # Geometry on a 32 x 32 grid (no tile, so the mark uses more of the square)

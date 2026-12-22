@@ -12,7 +12,7 @@
     </div>
   {% endif %}
 
-  <form method="POST" enctype="multipart/form-data" id="analyze-form" novalidate>
+  <form method="POST" action="{{ url_for('home') }}" enctype="multipart/form-data" id="analyze-form" novalidate>
     <div class="tabs" role="tablist" aria-label="How do you want to add your details?">
       <button type="button" class="tab" role="tab" id="tab-upload" aria-controls="panel-upload"
               aria-selected="{{ 'false' if source == 'text' else 'true' }}" tabindex="{{ '-1' if source == 'text' else '0' }}">

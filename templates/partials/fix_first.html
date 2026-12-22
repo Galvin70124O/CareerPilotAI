@@ -1,0 +1,43 @@
+{% from "partials/macros.html" import mark %}
+{# Fix first: one row per missing skill with its roadmap step and free courses, the skills no project shows
+   yet (on top when "Do this first" is about them), then the last roadmap step.
+   Needs: fix (features/route.py), skill_gap, insights #}
+{% set prove_first = insights and insights.readiness.prove_first %}
+{% macro prove_row() %}
+  {% if fix.prove %}
+    <li class="fix-row">
+      {{ mark("claimed") }}
+      <h3>Not proven yet</h3>
+      <div><p>{{ fix.prove|join(", ") }}. Name the skill on the line of any project or job that used it.</p></div>
+    </li>
+  {% endif %}
+{% endmacro %}
+<section class="container" id="fix-first" data-card="fix" aria-labelledby="fix-title">
+  <h2 class="section-title" id="fix-title">Fix first</h2>
+  {% if not skill_gap.missing %}<p class="section-lead">No key skill is missing.</p>{% endif %}
+  <ul class="fixes" role="list">
+    {% if prove_first %}{{ prove_row() }}{% endif %}
+    {% for item in fix.learn %}
+      <li class="fix-row">
+        {{ mark("missing") }}
+        <h3>{{ item.skill|display_skill }}</h3>
+        <div>
+          {% if item.step %}<p>{{ item.step }}.</p>{% endif %}
+          <p class="fix-links">
+            {% for r in item.resources %}
+              <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}<span class="sr-only"> (opens in a new tab)</span></a>
+            {% endfor %}
+          </p>
+        </div>
+      </li>
+    {% endfor %}
+    {% if not prove_first %}{{ prove_row() }}{% endif %}
+    {% if fix.last %}
+      <li class="fix-row">
+        {{ mark("end") }}
+        <h3>Before you apply</h3>
+        <div><p>{{ fix.last }}.</p></div>
+      </li>
+    {% endif %}
+  </ul>
+</section>

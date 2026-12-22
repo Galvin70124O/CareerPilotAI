@@ -118,6 +118,25 @@ def has_skill(skill, text):
     return any(written_in_text(word, text) for word in [skill] + SYNONYMS.get(skill, []))
 
 
+def skill_span(skill, text):
+    """(start, end) of the skill as it is written in the text, or None. For marking it on the page, so a skill
+    found only by deleting punctuation ("CI-CD" for ci/cd) has no span."""
+    text_lower = text.lower()
+    if len(text_lower) != len(text):        # a few letters ("İ") get longer in lower case, so places would shift
+        return None
+    if skill in SPECIAL_SKILL_PATTERNS:
+        found = SPECIAL_SKILL_PATTERNS[skill].search(text_lower)
+        # the pattern matches with its context ("python, r"): keep only the skill's own letters
+        exact = found and re.compile(r"(?<!\w)" + re.escape(skill) + r"(?!\w)").search(text_lower, *found.span())
+        return (exact or found).span() if found else None
+    words = [skill] + SYNONYMS.get(skill, [])
+    for word in words + [clean for clean in map(normalize_text, words) if len(clean) >= 2]:     # "node.js", then "nodejs"
+        found = skill_pattern(word).search(text_lower)
+        if found:
+            return found.span()
+    return None
+
+
 def skill_position(skill, text):
     """Where has_skill first finds the skill in the text (a character index), or None.
     shortcut: a match found only in the punctuation-free form gives its index in that form, a few

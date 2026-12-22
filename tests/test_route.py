@@ -1,5 +1,5 @@
 """The route at the top of the report (features/route.py)."""
-from features.route import BOTTOM, TOP, build_route, closing_steps
+from features.route import BOTTOM, TOP, build_route, fix_steps
 
 
 def gap(have, missing):
@@ -51,14 +51,19 @@ def test_each_leg_starts_where_the_last_one_ended():
     assert [p["from_level"] for p in points[1:]] == [p["level"] for p in points[:-1]]
 
 
-def test_closing_steps_pair_each_missing_skill_with_its_step_and_courses():
+def test_fix_steps_pair_each_missing_skill_with_its_step_and_courses():
     gap = {"have": ["python"], "missing": ["r"]}
     steps = [{"skill": "python", "step": "Learn Python", "done": True}, {"skill": "r", "step": "Learn R", "done": False},
              {"skill": "portfolio", "step": "Build a portfolio", "done": False}]
-    closing = closing_steps(gap, {"stages": [{"steps": steps}]}, [{"skill": "r", "resources": ["link"]}])
-    assert closing == {"learn": [{"skill": "r", "step": "Learn R", "resources": ["link"]}], "last": "Build a portfolio"}
+    fix = fix_steps(gap, {"stages": [{"steps": steps}]}, [{"skill": "r", "resources": ["link"]}], None)
+    assert fix == {"learn": [{"skill": "r", "step": "Learn R", "resources": ["link"]}], "prove": [], "last": "Build a portfolio"}
 
 
-def test_closing_steps_leave_out_a_last_step_that_is_already_done():
+def test_fix_steps_ask_for_proof_of_the_skills_no_project_shows():
+    tags = {"python": "proven", "sql": "claimed", "statistics": "coursework"}
+    assert fix_steps(gap(["python", "sql", "statistics"], []), None, [], tags)["prove"] == ["Statistics", "SQL"]
+
+
+def test_fix_steps_leave_out_a_last_step_that_is_already_done():
     steps = [{"skill": "portfolio", "step": "Build a portfolio", "done": True}]
-    assert closing_steps({"have": [], "missing": []}, {"stages": [{"steps": steps}]}, []) == {"learn": [], "last": None}
+    assert fix_steps(gap([], []), {"stages": [{"steps": steps}]}, [], {}) == {"learn": [], "prove": [], "last": None}

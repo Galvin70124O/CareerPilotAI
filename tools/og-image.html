@@ -13,14 +13,14 @@
     font-family: "B612", Verdana, sans-serif;
     letter-spacing: -0.012em;
     color: #17201a;
-    background: #fafafa;
+    background: #fbfbf9;
     -webkit-font-smoothing: antialiased;
   }
   .brand { position: absolute; left: 72px; top: 52px; display: flex; align-items: center; gap: 14px; font-size: 28px; font-weight: 700; }
   .brand svg { width: 48px; height: 48px; }
   h1 { position: absolute; left: 72px; top: 122px; margin: 0; font-size: 62px; line-height: 1.08; font-weight: 700; letter-spacing: -0.03em; }
-  .band { position: absolute; left: 0; right: 0; bottom: 0; height: 334px; background: #cfe2c5; }
-  .band svg { position: absolute; inset: 0; }
+  .panel { position: absolute; left: 28px; right: 28px; bottom: 28px; height: 306px; border-radius: 24px; overflow: hidden; background: #e6ecdf; }
+  .panel svg { position: absolute; left: -28px; top: -16px; }
   text { font-size: 21px; font-weight: 700; text-anchor: middle; fill: #17201a; letter-spacing: -0.02em; }
   .state { font-weight: 400; font-size: 19px; fill: #4b554e; }
 </style>
@@ -35,7 +35,7 @@
     <span>CareerPilot AI</span>
   </div>
   <h1>Find the career<br>your resume is built for</h1>
-  <div class="band">
+  <div class="panel">
     <svg width="1200" height="334" viewBox="0 0 1200 334" aria-hidden="true">
       <g stroke="#17201a" stroke-opacity="0.22" stroke-width="1.5"><path d="M0 66H1200M0 210H1200"/></g>
       <g stroke="#17201a" stroke-opacity="0.3" stroke-width="1.5"><path d="M120 210V244M280 66V244M440 66V244M600 66V244M760 210V244M920 210V244M1080 66V244"/></g>
@@ -43,11 +43,11 @@
       <path d="M600 66 760 210H920L1080 66" fill="none" stroke="#1b4a8a" stroke-width="6" stroke-dasharray="17 13"/>
       <circle cx="120" cy="210" r="14" fill="#17201a"/>
       <g fill="#9c0f5a"><path d="M280 45 303 85H257Z"/><path d="M440 45 463 85H417Z"/><path d="M600 45 623 85H577Z"/></g>
-      <g fill="#cfe2c5" stroke="#1b4a8a" stroke-width="4.5" stroke-linecap="round">
+      <g fill="#e6ecdf" stroke="#1b4a8a" stroke-width="4.5" stroke-linecap="round">
         <circle cx="760" cy="210" r="19"/><path d="m752 202 16 16M768 202l-16 16"/>
         <circle cx="920" cy="210" r="19"/><path d="m912 202 16 16M928 202l-16 16"/>
       </g>
-      <g fill="#cfe2c5" stroke="#17201a" stroke-width="5" stroke-linecap="round"><path d="M1080 38v56M1052 66h56"/><circle cx="1080" cy="66" r="17"/></g>
+      <g fill="#e6ecdf" stroke="#17201a" stroke-width="5" stroke-linecap="round"><path d="M1080 38v56M1052 66h56"/><circle cx="1080" cy="66" r="17"/></g>
       <circle cx="1080" cy="66" r="7" fill="#17201a"/>
       <text x="120" y="272">Your resume</text><text x="120" y="298" class="state">Start</text>
       <text x="280" y="272">Python</text><text x="280" y="298" class="state">Proven</text>
