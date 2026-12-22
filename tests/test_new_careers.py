@@ -9,7 +9,6 @@ from pypdf import PdfReader
 import app
 from features.careers import display_name
 from features.courses import recommend_courses
-from features.report import build_report_pdf
 from features.resume_score import score_resume
 from features.roadmap import build_roadmap
 from features.simulator import simulate
@@ -71,18 +70,15 @@ def test_simulator_route_accepts_the_new_career(career):
 
 
 @pytest.mark.parametrize("career", NEW_CAREERS)
-def test_pdf_report_has_the_new_career(career):
-    text = resume_for(career)
-    skill_gap = analyze_skill_gap(career, text)
-    report = {"source_label": "cv.txt",
-              "top_careers": [{"career": career, "label": display_name(career), "percent": 60, "band": "moderate",
-                               "matched_because": ["Git"], "why_terms": []}],
-              "why_terms": [], "resume_score": score_resume(text, career), "skill_gap": skill_gap,
-              "roadmap": build_roadmap(career, text), "courses": recommend_courses(skill_gap["missing"])}
-    pdf = bytes(build_report_pdf(report))
-    assert pdf.startswith(b"%PDF")
-    pdf_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
-    assert display_name(career) in " ".join(pdf_text.split())
+def test_pdf_report_has_the_new_career(career, monkeypatch):
+    # the classifier never ranks a new career first, so put it there and send it through the real route
+    top = [{"career": career, "label": display_name(career), "percent": 60, "band": "moderate",
+            "matched_because": ["Git"], "why_terms": []}]
+    monkeypatch.setattr(app, "predict_top_careers", lambda text: top)
+    response = app.app.test_client().post("/report", data={"text": resume_for(career), "is_resume": "1"})
+    assert response.data.startswith(b"%PDF")
+    pdf_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(response.data)).pages)
+    assert f"Your route to {display_name(career)}" in " ".join(pdf_text.split())
 
 
 @pytest.mark.parametrize("career", NEW_CAREERS)

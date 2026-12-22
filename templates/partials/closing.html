@@ -1,0 +1,61 @@
+{% from "partials/macros.html" import icon, mark %}
+{# What closes the gap: one row per missing skill with its roadmap step and free courses, then what was
+   proven so far. Needs: closing (features/route.py), skill_gap, insights, other_skills #}
+<section class="container closing" data-card="closing" aria-labelledby="closing-title">
+  <h2 class="section-title" id="closing-title">{{ "What closes the gap" if skill_gap.missing else "Every key skill is in place" }}</h2>
+  <div class="closing-grid">
+    <ul class="learn" role="list">
+      {% for item in closing.learn %}
+        <li class="learn-row">
+          {{ mark("missing") }}
+          <div>
+            <h3>{{ item.skill|display_skill }}</h3>
+            {% if item.step %}<p>{{ item.step }}.</p>{% endif %}
+            <p class="learn-links">
+              {% for r in item.resources %}
+                <a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.title }}<span class="sr-only"> (opens in a new tab)</span></a>
+              {% endfor %}
+            </p>
+          </div>
+        </li>
+      {% endfor %}
+      {% if closing.last %}
+        <li class="learn-row learn-last">
+          {{ mark("end") }}
+          <div><h3>Before you apply</h3><p>{{ closing.last }}.</p></div>
+        </li>
+      {% endif %}
+    </ul>
+
+    <div class="closing-side">
+      {% if insights %}
+        {% set ready = insights.readiness %}
+        {# Facts only, never advice to apply (features/readiness.py) #}
+        <div class="readiness">
+          <h3>Readiness</h3>
+          <p data-readiness>{{ ready.facts }}</p>
+          {% if ready.next_step %}<p class="readiness-next"><strong>Next step:</strong> {{ ready.next_step }}</p>{% endif %}
+          <details class="disclosure readiness-rule">
+            <summary><span>How this is decided</span>{{ icon("chevron-down", 16, class="chevron") }}</summary>
+            <dl class="rule-list">
+              {% for level, text in readiness_rule %}<div><dt>{{ level }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+            </dl>
+            <p class="rule-note">The thresholds are our design choices, not measured from hiring data.</p>
+          </details>
+        </div>
+        {% set unproven = route.points|selectattr("kind", "in", ["coursework", "claimed"])|map(attribute="name")|join(", ") %}
+        {% if unproven and not ready.next_step %}
+          <div><h3>In your resume, not proven yet</h3>
+            <p class="other-skills">{{ unproven }}. If a project or job used one of these, name it on that line.</p></div>
+        {% endif %}
+        {% if other_skills %}
+          <p class="other-skills"><strong>Other skills found:</strong> {% for skill in other_skills %}{{ skill|display_skill }}{{ ", " if not loop.last }}{% endfor %}</p>
+        {% elif not found_skills %}
+          <p class="other-skills">No skills from our list were found, but we still analyzed the full text.</p>
+        {% endif %}
+      {% else %}
+        <p class="other-skills">Upload a resume to see which skills it proves, notes on your own lines and a score.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>

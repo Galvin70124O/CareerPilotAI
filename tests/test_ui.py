@@ -5,10 +5,11 @@ import re
 import pytest
 
 import app
+from features.skills import CAREER_SKILLS
 
 SAMPLE_JOBS = [
-    {"title": "Data Scientist", "company": "Acme", "url": "https://example.com/1", "location": "EU", "related": False},
-    {"title": "Office Assistant", "company": "Beta", "url": "https://example.com/2", "location": "EU", "related": True},
+    {"title": "Data Scientist", "company": "Acme", "url": "https://example.com/1", "location": "EU"},
+    {"title": "Senior Data Scientist", "company": "Beta", "url": "https://example.com/2", "location": "EU"},
 ]
 
 
@@ -29,25 +30,38 @@ def card_order(html):
     return re.findall(r'data-card="(\w+)"', html)
 
 
+def section(html, name):
+    """The HTML of one report section, up to the next one."""
+    return re.split(r'data-card="', html.split(f'data-card="{name}"')[1])[0]
+
+
 # --- layout ------------------------------------------------------------------------
 
-def test_results_are_in_the_mobile_reading_order(monkeypatch):
+def test_the_report_is_in_reading_order(monkeypatch):
+    # one column in this order at every width: no grid areas that reorder it
     assert card_order(resume_page(monkeypatch)) == [
-        "summary", "careers", "score", "gap", "roadmap", "courses", "whatif", "interview", "jd", "compare", "jobs"]
+        "route", "closing", "careers", "notes", "score", "whatif", "jd", "compare", "interview", "jobs"]
 
 
-def test_typed_skills_have_no_score_card_but_keep_the_order(monkeypatch):
+def test_typed_skills_have_no_notes_score_or_compare_but_keep_the_order(monkeypatch):
     html = page(monkeypatch, {"input_text": "linux, aws, a little git"})
-    assert card_order(html) == ["summary", "careers", "gap", "roadmap", "courses", "whatif", "interview", "jd", "jobs"]   # no compare: typed
-    assert "Upload a resume to get a score" in html
+    assert card_order(html) == ["route", "closing", "careers", "whatif", "jd", "interview", "jobs"]
+    assert "Upload a resume to see which skills it proves, notes on your own lines and a score." in html
 
 
-def test_summary_strip_has_the_four_numbers(monkeypatch):
+def test_the_title_names_the_career_and_the_line_under_it_has_the_numbers(monkeypatch):
     html = resume_page(monkeypatch)
-    summary = html.split('data-card="summary"')[1].split('class="dashboard ')[0]
-    for label in ["Recommended career path", "Confidence", "Resume score", "Key skills covered"]:
-        assert label in summary
-    assert 'aria-label="Resume score' in summary            # the small ring
+    assert '<h1 class="results-title" id="results-title">Your route to Data Science</h1>' in html
+    assert "data-match-line>60% match (strong). 7 of 8 key skills found, 3 proven, 1 missing.</p>" in html
+    assert '<p class="score-figure"><span>92</span> out of 100</p>' in section(html, "score")
+
+
+def test_the_main_sections_are_open_and_the_tools_are_closed(monkeypatch):
+    html = resume_page(monkeypatch)
+    for name in ["whatif", "jd", "compare", "interview", "jobs"]:
+        assert re.search(rf'<details class="tool" data-card="{name}"(?! open)', html), name
+    for name in ["route", "closing", "careers", "notes", "score"]:
+        assert re.search(rf'<section [^>]*data-card="{name}"', html), name
 
 
 def test_home_page_shows_the_preview_not_results(monkeypatch):
@@ -67,8 +81,12 @@ def test_top_bar_has_brand_dark_mode_toggle_and_github(monkeypatch):
 
 def test_theme_is_set_before_paint_from_saved_choice_or_system(monkeypatch):
     head = page(monkeypatch).split("</head>")[0]
-    assert 'localStorage.getItem("theme")' in head
-    assert "prefers-color-scheme: dark" in head
+    # a plain (not defer/async) script in <head> runs before the first paint; it is a file because the CSP forbids inline scripts
+    assert re.search(r'<script src="/static/js/theme-init\.js"></script>', head)
+    with open("static/js/theme-init.js", encoding="utf-8") as f:
+        script = f.read()
+    assert 'localStorage.getItem("theme")' in script
+    assert "prefers-color-scheme: dark" in script
 
 
 def test_upload_zone(monkeypatch):
@@ -102,13 +120,16 @@ def test_form_fields_have_labels(monkeypatch):
 
 def test_loading_state_is_ready_but_hidden(monkeypatch):
     html = page(monkeypatch)
-    assert re.search(r'<section class="results" id="loading" hidden', html)
+    assert re.search(r'<section class="loading" id="loading" hidden', html)
     assert 'role="status" data-loading-status' in html
 
 
 def test_results_are_announced_and_can_be_restarted(monkeypatch):
     html = resume_page(monkeypatch)
-    assert re.search(r'id="results"[^>]*aria-live="polite"', html)
+    # focus moves to the report, so a screen reader reads its title (a live region would read the whole page)
+    assert '<section class="report" id="results" tabindex="-1" aria-labelledby="results-title">' in html
+    js = app.app.test_client().get("/static/js/app.js").get_data(as_text=True)
+    assert "results.focus(" in js
     assert "data-analyze-another" in html and "Analyze another" in html
 
 
@@ -125,16 +146,16 @@ def test_unreadable_file_shows_a_designed_alert(monkeypatch):
     assert "We couldn't analyze that" in html
 
 
-def test_jobs_unavailable_is_an_empty_state(monkeypatch):
-    html = resume_page(monkeypatch, jobs=None)
-    jobs = html.split('data-card="jobs"')[1]
-    assert 'class="empty"' in jobs and "Live jobs are unavailable right now" in jobs
+def test_no_jobs_is_one_line_not_a_section_to_open(monkeypatch):
+    for result, line in [(None, "Live jobs are unavailable right now."), ([], "No Data Science jobs in the Remotive feed right now.")]:
+        html = resume_page(monkeypatch, jobs=result)
+        assert '<div class="tool tool-line" data-card="jobs">' in html
+        assert line in section(html, "jobs")
 
 
-def test_job_cards_show_related_badge_and_credit(monkeypatch):
+def test_job_list_shows_every_job_and_the_credit(monkeypatch):
     html = resume_page(monkeypatch)
-    assert html.count('class="job"') == 2
-    assert html.count("data-related") == 1
+    assert html.count('class="job"') == 2 and "2 openings for Data Science" in html
     assert "Jobs from <a href=\"https://remotive.com\"" in html
 
 
@@ -168,26 +189,27 @@ def test_css_and_js_are_linked_and_served(monkeypatch):
     assert theme.status_code == 200
     text = theme.get_data(as_text=True)
     assert ':root[data-theme="dark"]' in text and "prefers-color-scheme: dark" in text
-    assert "--accent:" in text and "--radius-lg:" in text and "--space-4:" in text
+    for token in ["--route:", "--gap:", "--field:", "--board:", "--radius-lg:", "--space-4:"]:
+        assert token in text, token
     assert client.get("/static/js/app.js").status_code == 200
 
 
 def test_bars_are_progress_elements(monkeypatch):
     html = resume_page(monkeypatch)
-    assert html.count('<progress class="bar') >= 3 + 6 + 1   # top 3 + score breakdown + skill gap
+    assert html.count('<progress class="bar') == 6            # one per score check
 
 
-# --- polish round: compact bar, grid areas, skill names, bar colours, courses -------
+# --- title bar, skill names, score table, what closes the gap ------------------------
 
-def test_results_page_has_compact_bar_instead_of_hero(monkeypatch):
+def test_results_page_has_a_title_bar_instead_of_the_hero(monkeypatch):
     html = resume_page(monkeypatch)
     bar = html.split("data-compact-bar")[1].split('id="analyze-panel"')[0]
-    assert "Analyzed resume" in bar and "cv.txt" in bar
+    assert re.search(r'data-compact-value title="cv\.txt">cv\.txt</p>', bar)
     assert 'id="edit-skills" aria-expanded="false" aria-controls="analyze-panel"' in bar
     assert "data-analyze-another" in bar and "Analyze another" in bar
     assert 'class="hero"' not in html and 'id="hero-title"' not in html   # (the tagline is still in the og: meta tags)
     assert re.search(r'id="analyze-panel" hidden', html)                  # editor closed until asked
-    assert html.index("data-compact-bar") < html.index('data-card="summary"')
+    assert html.index("data-compact-bar") < html.index('data-card="route"')
 
 
 def test_compact_bar_for_typed_skills(monkeypatch):
@@ -207,82 +229,79 @@ def test_full_hero_only_without_results(monkeypatch):
     assert 'class="hero"' in html and "data-compact-bar" not in html
 
 
-def test_dashboard_is_one_grid_in_mobile_order(monkeypatch):
+def stops(html):
+    """[(name, state)] of the route, as a screen reader hears it."""
+    return re.findall(r'<span class="stop-name">([^<]+)</span><span class="sr-only">: </span><span class="stop-state">([^<]+)</span>',
+                      section(html, "route"))
+
+
+def test_the_route_is_an_ordered_list_with_a_word_for_every_stop(monkeypatch):
     html = resume_page(monkeypatch)
-    assert 'class="dashboard dashboard--full"' in html
-    assert "dashboard-col" not in html                                    # no column wrappers / DOM reordering
-    grid = html.split('class="dashboard dashboard--full"')[1]
-    assert re.findall(r'data-card="(\w+)"', grid) == ["careers", "score", "gap", "roadmap", "courses", "whatif", "interview", "jd", "compare", "jobs"]
+    route = stops(html)
+    assert route[0] == ("Your resume", "Start") and route[-1] == ("Data Science", "Top match")
+    assert ("Python", "Proven") in route and ("SQL", "Proven") in route
+    assert route[-2] == ("R", "Missing")                                    # "R", not "r"; missing comes last
+    assert '<ol class="route" role="list" aria-label="Route to Data Science, in order">' in html
 
 
-def test_missing_cards_use_the_auto_layout(monkeypatch):
-    html = page(monkeypatch, {"input_text": "linux, aws"})               # typed: no resume score
-    assert 'class="dashboard dashboard--auto"' in html
-
-
-def test_desktop_grid_areas_in_css():
-    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
-    desktop = css.split("@media (min-width: 1024px)")[1]
-    areas = re.sub(r"\s+", " ", desktop.split("grid-template-areas:")[1].split(";")[0])
-    assert areas.strip() == '"careers gap" "score roadmap" "courses whatif" "interview interview" "jd jd" "compare compare" "jobs jobs"'
-    for card in ["careers", "gap", "score", "roadmap", "courses", "whatif", "interview", "jd", "compare", "jobs"]:
-        assert f'.dashboard--full > [data-card="{card}"] {{ grid-area: {card}; }}' in desktop
-
-
-def test_skill_names_are_shown_with_display_names(monkeypatch):
-    html = resume_page(monkeypatch)
-    gap = html.split('data-card="gap"')[1].split('data-card="roadmap"')[0]
-    assert '<li class="chip chip-missing">R</li>' in gap                    # not "r"
-    for name in ["Python", "SQL"]:                                          # an evidence tag may follow the name
-        assert re.search(r">" + name + r'(<span class="chip-evidence">\w+</span>)?</li>', gap)
-    whatif = html.split('data-card="whatif"')[1]
+def test_the_simulator_shows_display_names_and_sends_internal_ones(monkeypatch):
+    whatif = section(resume_page(monkeypatch), "whatif")
     assert '<input type="checkbox" value="r">' in whatif                   # the value stays the internal name
     assert "</svg>R</span>" in whatif
 
 
-def test_breakdown_bars_are_coloured_by_ratio(monkeypatch):
-    html = resume_page(monkeypatch)
-    # good_resume.txt: Sections 20/20, Length 10/15 (67%), Skill match 22/25 (88%)
-    assert re.search(r'breakdown-good">\s*<div class="breakdown-row">\s*<span>Sections</span>', html)
-    assert re.search(r'breakdown-ok">\s*<div class="breakdown-row">\s*<span>Length &amp; readability</span>', html)
-    assert re.search(r'breakdown-ok">\s*<div class="breakdown-row">\s*<span>Skill match</span>', html)
+def score_rows(html):
+    rows = re.findall(r'<th scope="row">([^<]+)</th>.*?max="(\d+)" value="(\d+)".*?score-value">(\d+) / (\d+)<',
+                      section(html, "score"), re.S)
+    assert all((value, top) == (shown, shown_top) for _, top, value, shown, shown_top in rows)   # bar = printed figure
+    return [(label, int(value), int(top)) for label, top, value, _, _ in rows]
 
 
-def test_breakdown_red_for_a_weak_resume(monkeypatch):
+def test_every_score_check_prints_its_figure_beside_its_bar(monkeypatch):
+    assert score_rows(resume_page(monkeypatch)) == [
+        ("Sections", 20, 20), ("Length &amp; readability", 10, 15), ("Action verbs", 15, 15),
+        ("Measurable impact", 15, 15), ("Skill match", 22, 25), ("Red flags", 10, 10)]
+
+
+def test_a_weak_resume_shows_its_low_checks(monkeypatch):
     # weak_resume.txt has no headings and no known skill, so it would get the not-a-resume message
     monkeypatch.setattr(app, "looks_like_resume", lambda text: True)
     with open("tests/fixtures/weak_resume.txt", "rb") as f:
         html = page(monkeypatch, {"resume_file": (io.BytesIO(f.read()), "weak.txt")})
-    assert html.count("breakdown-low") >= 4
+    assert [value for _, value, _ in score_rows(html)] == [0] * 6
 
 
-def test_bar_colours_use_the_ring_tokens():
+def test_bars_are_ink_in_every_browser():
+    # the figure is printed beside each bar, so a bar needs no level colour
     css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
-    assert ".breakdown-good .bar::-webkit-progress-value { background: var(--success); }" in css
-    assert ".breakdown-ok .bar::-webkit-progress-value { background: var(--warning); }" in css
-    assert ".breakdown-low .bar::-webkit-progress-value { background: var(--danger); }" in css
-    assert ".ring-good .ring-value { stroke: var(--success); }" in css
+    assert ".bar::-webkit-progress-value { background: var(--ink); }" in css
+    assert ".bar::-moz-progress-bar { background: var(--ink); }" in css
 
 
 def test_single_letter_chips_have_a_min_width():
     css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
-    chip = css.split(".chip {")[1].split("}")[0]
-    assert "min-width:" in chip
+    chip = css.split("\n.option-chip span {")[1].split("}")[0]
+    assert "min-width: 48px;" in chip and "min-height: var(--tap);" in chip
 
 
-def test_courses_one_row_per_skill_and_good_news_note(monkeypatch):
-    html = resume_page(monkeypatch)                                       # only "r" is missing
-    courses = html.split('data-card="courses"')[1].split('data-card="whatif"')[0]
-    assert courses.count('class="course-row"') == 1
-    assert "Good news: only 1 skill to learn." in courses
-    assert '<span class="chip chip-missing course-skill">R</span>' in courses
+def test_each_missing_skill_has_one_row_with_its_step_and_courses(monkeypatch):
+    closing = section(resume_page(monkeypatch), "closing")                # only "r" is missing
+    assert re.findall(r"<h3>([^<]+)</h3>", closing)[:2] == ["R", "Before you apply"]
+    assert "<p>Learn R (useful in many analytics teams).</p>" in closing
+    assert 'target="_blank" rel="noopener">R for Data Science (free book)' in closing
 
 
-def test_courses_note_for_several_skills(monkeypatch):
+def test_several_missing_skills_match_the_route_one_to_one(monkeypatch):
     html = page(monkeypatch, {"input_text": "linux, aws"})
-    courses = html.split('data-card="courses"')[1].split('data-card="whatif"')[0]
-    rows = courses.count('class="course-row"')
-    assert rows > 1 and f"{rows} skills to learn" in courses
+    missing = [name for name, state in stops(html) if state == "Missing"]
+    rows = re.findall(r"<h3>([^<]+)</h3>", section(html, "closing"))
+    assert len(missing) > 1 and rows[:len(missing)] == missing
+
+
+def test_other_skills_found_never_lists_a_career_name(monkeypatch):
+    # good_resume.txt says "data science"; so does the sample. A skill on the route is not repeated either.
+    other = section(resume_page(monkeypatch), "closing").split("Other skills found:")[1].split("</p>")[0]
+    assert "Git" in other and "Data Science" not in other and "Python" not in other
 
 
 def test_readme_screenshot_captions_say_sample_job_data():
@@ -292,37 +311,30 @@ def test_readme_screenshot_captions_say_sample_job_data():
     assert screenshots.count("sample job data") >= 2
 
 
-def test_auto_layout_has_no_empty_cell_before_jobs():
-    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
-    # the full rows start at the interview card, which every result has
-    assert '.dashboard--auto > :nth-child(odd):has(+ [data-card="interview"]) { grid-column: 1 / -1; }' in css
+# --- long note lists: first 10, then "Show all N" in a <details> -----------------------
 
-
-# --- long skill lists: first 10, then "Show all N" in a <details> ----------------------
-
-def render_partial(name, **context):
+def render_notes(count):
+    notes = [{"line": f"Line {i:02d}", "section": "Projects", "notes": [{"kind": "number", "text": "No number."}]}
+             for i in range(count)]
     with app.app.test_request_context("/"):
-        return app.render_template(name, **context)
+        return app.render_template("partials/notes.html", notes=notes)
 
 
-def test_long_skill_lists_show_ten_then_a_show_all_details():
-    missing = [f"skill{i:02d}" for i in range(40)]                       # most important first
-    courses = [{"skill": s, "resources": [{"title": "Docs", "url": "https://example.com", "is_search": False}]}
-               for s in missing]
-    for html, item in [(render_partial("partials/courses.html", courses=courses), 'class="course-row"'),
-                       (render_partial("partials/simulator.html", skill_gap={"missing": missing}, simulator_data={}),
-                        'class="option-chip"')]:
-        shown, hidden = html.split('<details class="show-all" data-show-all>')
-        assert shown.count(item) == 10 and hidden.count(item) == 30
-        assert "Skill00" in shown and "Skill09" in shown and "Skill10" in hidden    # order kept
-        assert '<summary class="show-all-toggle">' in hidden and "Show all 40" in hidden
+def test_long_note_lists_show_ten_then_a_show_all_details():
+    shown, hidden = render_notes(40).split('<details class="show-all" data-show-all>')
+    assert shown.count('class="notes-row"') == 10 and hidden.count('class="notes-row"') == 30
+    assert "Line 00" in shown and "Line 09" in shown and "Line 10" in hidden    # order kept
+    assert '<summary class="show-all-toggle">' in hidden and "Show all 40" in hidden
+    assert "Projects" not in hidden                                             # the heading is not repeated
 
 
-def test_short_skill_lists_have_no_show_all():
-    missing = [f"skill{i}" for i in range(8)]                            # a real career has 8 key skills
-    courses = [{"skill": s, "resources": []} for s in missing]
-    assert "<details" not in render_partial("partials/courses.html", courses=courses)
-    assert "<details" not in render_partial("partials/simulator.html", skill_gap={"missing": missing}, simulator_data={})
+def test_short_note_lists_have_no_show_all():
+    assert "<details" not in render_notes(10)
+
+
+def test_no_career_has_enough_key_skills_to_need_a_show_all():
+    # the route, "What closes the gap" and "Try a skill" list every key skill, so they rely on this
+    assert max(len(skills) for skills in CAREER_SKILLS.values()) == 8
 
 
 def test_show_all_toggle_is_a_44px_target():
@@ -346,17 +358,30 @@ def test_has_and_grid_table_layouts_sit_behind_supports_so_old_browsers_stack():
     # every :has() rule comes after the @supports line (inside its block), none in the plain base styles
     rules_with_has = [m.start() for m in re.finditer(r"^\s*[^/@\n]*:has\(", css, re.M)]
     assert rules_with_has and all(pos > supports_has for pos in rules_with_has)
-    # without :has the "auto" dashboard is not two columns, so no card is left beside an empty cell
-    assert ".dashboard--auto { grid-template-columns: repeat(2" in css[supports_has:]
-    assert ".dashboard--auto { grid-template-columns" not in css[:supports_has]
+    # without :has the comparison is one stacked column, not two
+    assert ".compare-result:has(.compare-table) { display: grid;" in css[supports_has:]
+    assert ".compare-result { display: grid" not in css
     # the phone table rows are blocks first, grid only inside @supports (display: grid)
     supports_grid = css.index("@supports (display: grid)")
     assert ".compare-table tr { display: block;" in css[:supports_grid]
     assert ".compare-table tr { display: grid;" in css[supports_grid:]
 
 
-def test_the_dashboards_children_are_only_cards(monkeypatch):
-    # a <script> between two cards breaks :nth-child(odd):has(+ interview), leaving an empty grid cell
-    html = page(monkeypatch, {"input_text": "python, sql, pandas, machine learning"})
-    dashboard = html.split('<div class="dashboard')[1]
-    assert re.search(r"</article>\s*(<!--.*?-->\s*)?<script", dashboard, re.S) is None
+def test_the_route_is_a_vertical_list_on_narrow_screens():
+    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
+    narrow = css.split("@media (max-width: 1100px)")[1]
+    assert ".route { display: block; margin: 0; }" in narrow
+    assert ".stop.is-dashed .plot::before { border-left: 4px dashed var(--gap); }" in narrow   # still dashed there
+
+
+def test_touch_screens_keep_no_hover_colour_after_a_tap():
+    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
+    touch = css.split("@media (hover: none) {")[1].split("\n}")[0]
+    for control in [".btn-primary:hover", ".btn-secondary:hover", ".btn-ghost:hover", ".dropzone:hover", ".option-chip span:hover"]:
+        assert control in touch, control
+
+
+def test_result_tables_have_no_empty_header_cell_and_the_status_bar_follows_the_theme():
+    js = app.app.test_client().get("/static/js/app.js").get_data(as_text=True)
+    assert js.count('el("span", "sr-only", "Measure")') == 2      # what-if and compare
+    assert """meta[name="theme-color"]""" in js

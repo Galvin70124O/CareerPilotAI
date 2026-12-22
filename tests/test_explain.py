@@ -26,9 +26,9 @@ def test_text_with_no_known_words_gives_no_terms():
 def test_page_shows_why_this_match(monkeypatch):
     monkeypatch.setattr(app, "fetch_job_listings", lambda title, limit=5: [])
     html = app.app.test_client().post("/", data={"input_text": "java spring hibernate j2ee"}).get_data(as_text=True)
-    careers = html.split('data-card="careers"')[1].split("</article>")[0]
-    assert "Why this match" in careers and "data-why-match" in careers
-    assert '<li class="chip chip-accent">Java</li>' in careers            # shown with display names
+    why = html.split('data-card="careers"')[1].split("data-why-match>")[1].split("</p>")[0]
+    assert "Words in your skills that pushed Java Developer the most:" in why
+    assert "Java" in why.split("the most:")[1]                            # shown with display names
 
 
 def test_section_heading_words_are_not_why_words():

@@ -1,6 +1,7 @@
 import io
 
 from docx import Document
+from markupsafe import escape
 
 import app
 
@@ -18,16 +19,16 @@ RESUME = "Skills: Python, pandas, scikit-learn, machine learning, deep learning,
 
 def test_typed_skills_give_top_3(monkeypatch):
     html = post({"input_text": "python machine learning pandas"}, monkeypatch)
-    assert "Recommended career path" in html
-    assert html.count('class="career-row"') == 3          # one row per top-3 career
-    assert "Skill gap for" in html
+    assert "Your route to Python Developer" in html
+    assert html.count('class="board-match"') == 3        # one row per top-3 career
+    assert "What closes the gap" in html
 
 
 def test_txt_upload_extracts_and_predicts(monkeypatch):
     html = post({"resume_file": (io.BytesIO(RESUME.encode()), "cv.txt")}, monkeypatch)
-    assert "Skills found in your resume" in html
-    assert "machine learning" in html
-    assert "Data Science" in html
+    assert "Other skills found:" in html
+    assert '<span class="stop-name">Machine Learning</span>' in html
+    assert "Your route to Data Science" in html
 
 
 def test_docx_upload_extracts_and_predicts(monkeypatch):
@@ -37,14 +38,14 @@ def test_docx_upload_extracts_and_predicts(monkeypatch):
     doc.save(buffer)
     buffer.seek(0)
     html = post({"resume_file": (buffer, "cv.docx")}, monkeypatch)
-    assert "Skills found in your resume" in html
-    assert "Recommended career path" in html
+    assert '<span class="stop-name">Machine Learning</span>' in html
+    assert "Your route to Data Science" in html
 
 
 def test_wrong_file_type_shows_error(monkeypatch):
     html = post({"resume_file": (io.BytesIO(b"hi"), "cv.exe")}, monkeypatch)
     assert "Only .txt, .pdf, and .docx" in html
-    assert "Recommended Career Path" not in html
+    assert 'id="results"' not in html and "Your route to" not in html
 
 
 def test_empty_form_shows_error(monkeypatch):
@@ -55,23 +56,27 @@ def test_empty_form_shows_error(monkeypatch):
 def test_uploaded_resume_gets_a_score(monkeypatch):
     with open("tests/fixtures/good_resume.txt", "rb") as f:
         html = post({"resume_file": (io.BytesIO(f.read()), "cv.txt")}, monkeypatch)
-    assert 'aria-label="Resume score' in html
-    assert "Tips to improve" in html
+    assert '<p class="score-figure"><span>92</span> out of 100</p>' in html
+    assert "Fix first" in html
 
 
 def test_typed_skills_get_no_resume_score(monkeypatch):
     html = post({"input_text": "python sql"}, monkeypatch)
-    assert 'aria-label="Resume score' not in html
+    assert "score-figure" not in html and 'data-card="score"' not in html and "out of 100" not in html
 
 
-def test_roadmap_shown_for_typed_skills(monkeypatch):
+def test_roadmap_steps_shown_for_typed_skills(monkeypatch):
     html = post({"input_text": "java spring hibernate"}, monkeypatch)
-    assert "Roadmap to Java Developer" in html
+    assert "Your route to Java Developer" in html
+    closing = app.analyze("java spring hibernate", False)["closing"]
+    assert closing["last"] and all(item["step"] for item in closing["learn"])      # each missing skill has its step
+    for step in [item["step"] for item in closing["learn"]] + [closing["last"]]:
+        assert str(escape(step)) in html
 
 
 def test_courses_shown_for_missing_skills(monkeypatch):
     html = post({"input_text": "java"}, monkeypatch)
-    assert "Free resources for your missing skills" in html
+    assert "What closes the gap" in html
     assert "spring.io/guides" in html
 
 
@@ -82,7 +87,7 @@ def simulate_api(payload, monkeypatch):
 
 def test_simulator_shown_with_missing_skills(monkeypatch):
     html = post({"input_text": "java"}, monkeypatch)
-    assert "What if you learned" in html
+    assert "Try a skill" in html and "See what learning" in html
     assert 'id="cp-sim-data"' in html
 
 
@@ -113,9 +118,9 @@ def test_simulator_data_is_safely_escaped(monkeypatch):
 def test_pdf_upload_extracts_and_predicts(monkeypatch):
     with open("tests/fixtures/resume.pdf", "rb") as f:
         html = post({"resume_file": (io.BytesIO(f.read()), "cv.pdf")}, monkeypatch)
-    assert "Skills found in your resume" in html
-    assert "machine learning" in html
-    assert 'aria-label="Resume score' in html
+    assert "Other skills found:</strong> Machine Learning</p>" in html
+    assert '<span class="stop-name">SQL</span>' in html
+    assert '<p class="score-figure">' in html
 
 
 def test_model_records_its_scikit_learn_version():
@@ -129,9 +134,11 @@ ADVOCATE_TEXT = "victim advocate, crisis intervention, court accompaniment, surv
 
 def test_advocate_shown_with_display_name(monkeypatch):
     html = post({"input_text": ADVOCATE_TEXT}, monkeypatch)
-    assert "data-summary-career>Advocate (Legal &amp; Social Services)</p>" in html
-    assert "Skill gap for Advocate (Legal &amp; Social Services)" in html
-    assert "Roadmap to Advocate (Legal &amp; Social Services)" in html
+    name = "Advocate, Legal &amp; Social Services"
+    assert f"Your route to {name}</h1>" in html
+    assert f'<span class="stop-name">{name}</span>' in html                # the end of the route
+    assert f'<th scope="row">{name}</th>' in html                          # the careers list
+    assert "Advocate (" not in html
 
 
 def test_jobs_are_searched_with_the_model_label(monkeypatch):
@@ -143,7 +150,7 @@ def test_jobs_are_searched_with_the_model_label(monkeypatch):
 
 def test_simulate_api_returns_display_names(monkeypatch):
     result = simulate_api({"text": ADVOCATE_TEXT, "career": "Advocate", "skills": ["counseling"]}, monkeypatch).get_json()
-    assert result["career_label"] == "Advocate (Legal & Social Services)"
+    assert result["career_label"] == "Advocate, Legal & Social Services"
     assert all("label" in c for c in result["after"]["top_careers"])
 
 
@@ -171,7 +178,7 @@ def page_with_jobs(monkeypatch, fake_result):
 def test_jobs_api_failure_shows_unavailable_message(monkeypatch):
     html = page_with_jobs(monkeypatch, None)
     assert "Live jobs are unavailable right now" in html
-    assert "Recommended career path" in html          # the rest of the page still works
+    assert "Your route to Java Developer" in html     # the rest of the page still works
 
 
 def test_jobs_are_listed_when_api_works(monkeypatch):
@@ -182,13 +189,12 @@ def test_jobs_are_listed_when_api_works(monkeypatch):
 
 def test_no_jobs_found_message(monkeypatch):
     html = page_with_jobs(monkeypatch, [])
-    assert "No remote jobs found for Java Developer right now" in html
+    assert "No Java Developer jobs in the Remotive feed right now." in html
 
 
-def test_related_jobs_are_labelled_and_remotive_is_credited(monkeypatch):
+def test_remotive_is_credited_beside_its_jobs(monkeypatch):
     html = page_with_jobs(monkeypatch, [
-        {"title": "Java Engineer", "company": "Acme", "url": "https://example.com/1", "location": "EU", "related": False},
-        {"title": "Office Assistant", "company": "Beta", "url": "https://example.com/2", "location": "EU", "related": True},
-    ])
-    assert html.count("data-related") == 1
-    assert 'href="https://remotive.com"' in html
+        {"title": "Java Engineer", "company": "Acme", "url": "https://example.com/1", "location": "EU"}])
+    jobs = html.split('data-card="jobs"')[1].split("</details>")[0]
+    assert "1 opening for Java Developer" in jobs
+    assert 'Jobs from <a href="https://remotive.com"' in jobs

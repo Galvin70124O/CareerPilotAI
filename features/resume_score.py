@@ -58,6 +58,9 @@ METRIC = (r"\d+(\.\d+)?\s?%|[$₹€£]\s?\d|\b\d+(\.\d+)?\s?(k|m|x)\b|"
           r"\b\d[\d,]*\+?\s+(users|customers|clients|students|people|members|downloads|projects|"
           r"hours|days|weeks|requests|transactions|sales|leads|teams?)\b")
 
+# Opening words of the missing-skills tip. The page leaves that tip out: the route already lists those skills
+MISSING_SKILLS_TIP = "If you know them, mention these"
+
 IDEAL_WORDS = (300, 900)
 LONG_LINE_CHARS = 200
 MAX_I_PER_100_WORDS = 2
@@ -165,7 +168,7 @@ def score_resume(text, career):
     checklist.append({"text": f"Key skills for {display_name(career)}: {len(gap['have'])}/{gap['total']}", "ok": gap["percent"] >= 50})
     if gap["missing"]:
         tips.append((SCORE_WEIGHTS["skill_match"] * len(gap["missing"]) / max(gap["total"], 1),
-                     f"If you know them, mention these {display_name(career)} skills: {', '.join(display_skill(s) for s in gap['missing'][:4])}."))
+                     f"{MISSING_SKILLS_TIP} {display_name(career)} skills: {', '.join(display_skill(s) for s in gap['missing'][:4])}."))
 
     # 6) Red flags
     has_email = re.search(EMAIL, text) is not None

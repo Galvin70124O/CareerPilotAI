@@ -96,9 +96,11 @@ def test_sample_button_under_the_upload_zone(monkeypatch):
 
 def test_sample_button_analyzes_the_sample(monkeypatch):
     html = sample(monkeypatch)
-    assert "Sample resume (Alex Morgan)" in html.split("data-compact-bar")[1]
-    assert 'aria-label="Resume score' in html                    # treated like an uploaded resume
-    assert "data-summary-career>Data Science</p>" in html
+    assert ">Sample resume: Alex Morgan</p>" in html.split("data-compact-bar")[1]
+    assert '<p class="score-figure"><span>91</span> out of 100</p>' in html      # treated like an uploaded resume
+    assert "Your route to Data Science</h1>" in html
+    assert "data-match-line>49% match (moderate). 6 of 8 key skills found, 3 proven, 2 missing.</p>" in html
+    assert "data-readiness>3 key skills proven. Still missing: Machine Learning, R</p>" in html
 
 
 # --- loading steps -----------------------------------------------------------------
@@ -106,7 +108,7 @@ def test_sample_button_analyzes_the_sample(monkeypatch):
 def test_loading_shows_the_four_steps_in_order(monkeypatch):
     loading = home(monkeypatch).split('id="loading"')[1].split("</section>")[0]
     labels = re.findall(r'<span class="loading-step-label">([^<]+)</span>', loading)
-    assert labels == ["Reading your resume", f"Matching {len(app.PROFILES)} careers", "Scoring your resume", "Building your roadmap"]
+    assert labels == ["Reading your resume", f"Matching {len(app.PROFILES)} careers", "Scoring your resume", "Plotting your route"]
     assert len(app.PROFILES) == 49   # the 42 classifier careers + 7 new ones
     assert loading.count('data-step="pending"') == 4
     assert 'role="status" data-loading-status' in loading

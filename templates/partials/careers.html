@@ -1,58 +1,45 @@
 {% from "partials/macros.html" import icon %}
-<article class="card fade-in" data-card="careers" aria-labelledby="careers-title">
-  <header class="card-header">
-    <div>
-      <h2 class="card-title" id="careers-title">Top 3 career matches</h2>
-      <p class="card-subtitle">{{ "How closely your resume matches each career" if source == "resume" else "How closely your skills match each career" }}</p>
-    </div>
-  </header>
-  {% if insights and insights.low_info %}
-    {# Top two careers under 10 points apart (features/readiness.py: low_information) #}
-    <div class="note" role="note">
-      {{ icon("alert", 16) }}
-      <p>{{ insights.low_info.message }}</p>
-    </div>
-  {% endif %}
-  <ol class="career-list">
-    {% for item in top_careers %}
-      <li class="career-row">
-        <div class="career-row-top">
-          <span class="career-name"><span class="career-rank">{{ loop.index }}</span>{{ item.label }}</span>
-          <span class="career-percent">{{ item.percent }}% <span class="career-band">{{ item.band }}</span></span>
-        </div>
-        <progress class="bar" max="100" value="{{ item.percent }}" aria-label="{{ item.label }}: {{ item.percent }}%">{{ item.percent }}%</progress>
-        {% if item.matched_because %}
-          {# The career's highest-weighted key skills found in the text (features/ranking.py) #}
-          <p class="career-because">Matched because: {{ item.matched_because|join(", ") }}</p>
-        {% endif %}
-      </li>
-    {% endfor %}
-  </ol>
-
-  {% if fresher_roles %}
-    {# New careers (no training resumes) whose parent is above and whose key skills fit better (features/ranking.py) #}
-    <div class="card-section fresher-roles">
-      <h3 class="subhead">Fresher roles that fit you</h3>
-      <ul class="career-list">
-        {% for role in fresher_roles %}
-          <li>
-            <span class="career-name">{{ role.label }}</span>
-            <p class="career-because">Matched because: {{ role.matched_because|join(", ") }}</p>
-          </li>
+{# The top 3 as a departures-style board, one row per career. Needs: top_careers, fresher_roles, why_terms, not_sure, insights #}
+<section class="board" data-card="careers" aria-labelledby="careers-title">
+  <div class="container">
+    <h2 class="section-title" id="careers-title">Top 3 careers</h2>
+    {% if not_sure %}
+      {# Top match below the confidence threshold (features/confidence.py). Every section stays: they follow the best guess #}
+      <p class="board-note" role="note" data-not-sure><strong>Best guess, not a sure match.</strong> {{ top_careers[0].label }} came first at {{ top_careers[0].percent }}%,
+        which is below the confidence we need to call it. The rest of this report follows the best guess.</p>
+    {% elif insights and insights.low_info %}
+      {# Top two careers under 10 points apart (features/readiness.py: low_information) #}
+      <p class="board-note" role="note">{{ insights.low_info.message }}</p>
+    {% endif %}
+    <table class="departures">
+      <thead><tr><th scope="col">Career</th><th scope="col">Match</th><th scope="col">Status</th><th scope="col">Matched on</th></tr></thead>
+      <tbody>
+        {% for item in top_careers %}
+          <tr>
+            <th scope="row">{{ item.label }}</th>
+            <td class="board-match">{{ item.percent }}%</td>
+            <td class="board-status">{{ item.band|capitalize }} match</td>
+            {# The career's highest-weighted key skills found in the text (features/ranking.py) #}
+            <td class="board-on">{{ item.matched_because|join(", ") or "None of its key skills yet" }}</td>
+          </tr>
         {% endfor %}
-      </ul>
-    </div>
-  {% endif %}
-
-  {% if why_terms %}
-    {# The words that pushed the top career most (features/explain.py: TF-IDF value x model weight) #}
-    <div class="card-section why-match" data-why-match>
-      <h3 class="subhead">Why this match</h3>
-      <p class="why-match-text">Words in your {{ "resume" if source == "resume" else "skills" }} that pushed
-        <strong>{{ top_careers[0].label }}</strong> the most:</p>
-      <ul class="chips">
-        {% for term in why_terms %}<li class="chip chip-accent">{{ term|display_skill }}</li>{% endfor %}
-      </ul>
-    </div>
-  {% endif %}
-</article>
+      </tbody>
+    </table>
+    {% if why_terms %}
+      {# The words that pushed the top career most (features/explain.py: TF-IDF value x model weight) #}
+      <p class="board-foot" data-why-match>Words in your {{ "resume" if source == "resume" else "skills" }} that pushed {{ top_careers[0].label }} the most:
+        {% for term in why_terms %}{{ term|display_skill }}{{ ", " if not loop.last }}{% endfor %}.</p>
+    {% endif %}
+    {% if fresher_roles %}
+      {# New careers (no training resumes) whose parent is above and whose key skills fit better (features/ranking.py) #}
+      <div class="fresher-roles">
+        <h3>Fresher roles that fit you</h3>
+        <ul role="list">
+          {% for role in fresher_roles %}
+            <li><strong>{{ role.label }}</strong> <span>Matched on {{ role.matched_because|join(", ") }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  </div>
+</section>

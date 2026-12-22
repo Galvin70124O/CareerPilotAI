@@ -1,25 +1,33 @@
+from functools import lru_cache
+
 from flask import Flask, Response, jsonify, request, render_template
 import joblib
 import logging
 import os
 import sklearn
 from werkzeug.utils import secure_filename
+import zipfile
 from docx import Document
+from docx.table import _Cell
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from features import rate_limit
-from features.careers import display_name
+from features.careers import display_name, is_career_name
+from features.confidence import is_not_sure
 from features.compare import compare_versions, snapshot
 from features.courses import recommend_courses
 from features.ranking import PROFILES, fresher_roles, rank_careers
-from features.readiness import RULE, resume_insights
+from features.readiness import RULE, match_line, resume_insights
 from features.report import build_report_pdf
 from features.resume_check import NOT_A_RESUME, looks_like_resume
 from features.jobs import fetch_job_listings
 from features.interview import interview_questions
+from features.notes import resume_notes
 from features.jd_match import MAX_JD_LENGTH, match_job
-from features.resume_score import score_resume
+from features.resume_score import MISSING_SKILLS_TIP, score_resume
 from features.roadmap import build_roadmap
+from features.route import build_route, closing_steps
 from features.simulator import simulate
 from features.skills import CAREER_SKILLS, analyze_skill_gap, display_skill, extract_skills_from_text
 
@@ -32,9 +40,21 @@ MAX_FILE_BYTES = 2 * 1024 * 1024      # 2MB per uploaded resume, checked in read
 MAX_CONTENT_LENGTH = MAX_FILE_BYTES + 512 * 1024
 UPLOAD_RULE = "Only .txt, .pdf, and .docx files up to 2MB allowed."
 MAX_SIMULATE_TEXT = 100_000           # characters accepted by /api/simulate and /report
+TYPED_TOO_LONG = "That text is too long. Paste only your skills or resume text."
+MAX_PDF_PAGES = 20
+MAX_PDF_CONTENT_BYTES = 600_000       # drawing data across all pages, once decompressed (~2 s worst case to read)
+MAX_DOCX_ENTRIES = 500               # files inside the .docx zip (a normal resume has about 15)
+MAX_DOCX_UNZIPPED = 25 * 1024 * 1024  # bytes once unzipped
+MAX_DOCX_LINES = 5000                 # paragraphs + table cells read (a long resume has a few hundred); bounds the CPU cost
+TOO_LONG = (f"This file is too long for a resume (over {MAX_PDF_PAGES} pages or {MAX_SIMULATE_TEXT:,} characters). "
+            "Upload just your resume.")
+
+
+class ResumeTooLong(Exception):
+    """An upload over the page or character limit."""
 # "Try with a sample resume" analyzes this built-in, fictional resume
 SAMPLE_RESUME_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_resume.txt")
-SAMPLE_RESUME_NAME = "Sample resume (Alex Morgan)"
+SAMPLE_RESUME_NAME = "Sample resume: Alex Morgan"
 
 # -----------------------------
 # FLASK SETUP
@@ -64,15 +84,67 @@ def extract_text_from_resume(file_storage):
         text = file_storage.read().decode('utf-8', errors='ignore')
     elif ext == ".pdf":
         pdf_reader = PdfReader(file_storage)
-        for page in pdf_reader.pages:
-            if page.extract_text():
-                text += page.extract_text() + "\n"
+        if len(pdf_reader.pages) > MAX_PDF_PAGES:    # a resume is a few pages; stops a huge PDF tying up the worker
+            raise ResumeTooLong
+        pages = list(pdf_reader.pages)
+        # A tiny PDF can point every page at one huge drawing stream; extract_text then takes minutes.
+        # Real resume pages have 10-100 KB of drawing data, so the whole file gets a small budget.
+        if sum(drawing_bytes(page) for page in pages) > MAX_PDF_CONTENT_BYTES:
+            raise ResumeTooLong
+        for page in pages:
+            page_text = page.extract_text()          # once per page: it is the slow call
+            if page_text:
+                text += page_text + "\n"
+            if len(text) > MAX_SIMULATE_TEXT:
+                raise ResumeTooLong
     elif ext == ".docx":
         file_storage.seek(0)
-        document = Document(file_storage)
-        for para in document.paragraphs:
-            text += para.text + "\n"
+        check_docx_size(file_storage)
+        text = docx_text(Document(file_storage))
     return text.strip()
+
+
+def drawing_bytes(page):
+    """Size of a page's drawing data once decompressed. Reads the raw stream(s): page.get_contents()
+    would parse every operator, which is the slow work this check exists to avoid."""
+    contents = page.get("/Contents")
+    contents = contents.get_object() if contents is not None else None
+    streams = contents if isinstance(contents, list) else [contents]
+    return sum(len(s.get_object().get_data()) for s in streams if s is not None)
+
+
+def check_docx_size(file_storage):
+    """A .docx is a zip: refuse one that would expand into a huge amount of data (a "zip bomb").
+    The sizes come from the zip's own table; zipfile never reads more than a file's declared size."""
+    entries = zipfile.ZipFile(file_storage).infolist()      # BadZipFile for a fake .docx -> "Could not open"
+    if len(entries) > MAX_DOCX_ENTRIES or sum(entry.file_size for entry in entries) > MAX_DOCX_UNZIPPED:
+        raise ResumeTooLong
+    file_storage.seek(0)
+
+
+def docx_lines(container):
+    """Every line of text in document order: paragraphs, and table cells (also nested tables).
+    Cells are read straight from the XML (not table.rows / row.cells): row.cells repeats a cell once per
+    gridSpan, and a tiny file can claim a span of 2 billion. A "continue" cell is the lower part of a
+    vertical merge, already read from the cell above."""
+    for item in container.iter_inner_content():
+        if isinstance(item, Paragraph):
+            yield item.text
+            continue
+        for tr in item._tbl.tr_lst:
+            for tc in tr.tc_lst:
+                if tc.vMerge != "continue":
+                    yield from docx_lines(_Cell(tc, item))
+
+
+def docx_text(document):
+    """All the text of a .docx, refusing one with more than MAX_DOCX_LINES paragraphs and cells."""
+    lines = []
+    for line in docx_lines(document):
+        lines.append(line)
+        if len(lines) > MAX_DOCX_LINES:
+            raise ResumeTooLong
+    return "\n".join(lines) + "\n"
 
 
 def read_upload(file_storage):
@@ -87,9 +159,13 @@ def read_upload(file_storage):
         return "", UPLOAD_RULE
     try:
         text = extract_text_from_resume(file_storage)
+    except ResumeTooLong:
+        return "", TOO_LONG
     except Exception:   # a damaged or fake PDF/DOCX: log it, don't show the library's message
         logger.warning("Could not read an uploaded %s file", os.path.splitext(file_storage.filename)[1], exc_info=True)
         return "", "Could not open this file. Check it is a real PDF, DOCX or TXT file."
+    if len(text) > MAX_SIMULATE_TEXT:   # /report and /api/* refuse more than this, so refuse it up front
+        return "", TOO_LONG
     if not text:
         return "", "Could not read any text from this file (is it a scanned image?)."
     if not looks_like_resume(text):     # an invoice or a letter: say so instead of a report built on nothing
@@ -124,6 +200,17 @@ def predict_top_careers(input_text, top_n=3):
     # The classifier's top 3 with bands and matched skills, see features/ranking.py
     return rank_careers(model, input_text, top_n)
 
+
+def sample_resume_text():
+    with open(SAMPLE_RESUME_PATH, encoding="utf-8") as f:
+        return f.read()
+
+
+@lru_cache(maxsize=1)
+def sample_route():
+    """The built-in sample resume's route, drawn on the home page."""
+    return analyze(sample_resume_text(), True)["route"]
+
 # -----------------------------
 # ROUTES
 # -----------------------------
@@ -132,18 +219,9 @@ def home():
     input_text = ""      # what the user typed (shown again in the text box)
     uploaded_name = ""   # file name of the uploaded resume, shown in the results bar
     found_skills = ""    # skills found in the uploaded resume
-    top_careers = []     # [{"career": ..., "percent": ...}, ...]
-    fresher = []         # "Fresher roles that fit you" (new careers, features/ranking.py)
-    insights = None      # evidence tags, readiness, low-info warning (uploaded resumes only)
+    report = {}          # everything the report shows (analyze)
     job_results = []     # live jobs; None means the jobs API failed
-    skill_gap = None     # result of analyze_skill_gap for the top career
-    resume_score = None  # result of score_resume (only for uploaded resumes)
-    roadmap = None       # result of build_roadmap for the top career
-    why_terms = []       # words in the text that pushed the top career the most
-    courses = []         # free resources for each missing skill
     simulator_data = None  # what the What-If Simulator needs to send back to /api/simulate
-    interview = []       # interview practice questions for the top career
-    fresher_interview = []  # ... and for the first "Fresher role that fits you", if there is one
     error = ""
     source = ""          # "resume" or "text", so the page can say what we predicted from
 
@@ -155,10 +233,12 @@ def home():
         if model is None:
             error = MODEL_MISSING_MESSAGE
 
+        elif too_many_requests():   # the whole analysis runs here: it shares the /api limit
+            error = TOO_MANY
+
         # 0) "Try with a sample resume": analyze the built-in sample like an uploaded resume
         elif request.form.get("sample") == "1":
-            with open(SAMPLE_RESUME_PATH, encoding="utf-8") as f:
-                text_to_predict = f.read()
+            text_to_predict = sample_resume_text()
             found_skills = extract_skills_from_text(text_to_predict)
             source = "resume"
             uploaded_name = SAMPLE_RESUME_NAME
@@ -175,47 +255,33 @@ def home():
 
         # 2) No file: predict from the typed/spoken text
         elif input_text:
-            text_to_predict = input_text
-            source = "text"
+            if len(input_text) > MAX_SIMULATE_TEXT:     # same cap as /report and /api/*
+                error = TYPED_TOO_LONG
+            else:
+                text_to_predict = input_text
+                source = "text"
 
         else:
             error = "Please upload a resume or type some skills first."
 
         if text_to_predict:
-            top_careers = predict_top_careers(text_to_predict)
-            fresher = fresher_roles(text_to_predict, top_careers)
-            skill_gap = analyze_skill_gap(top_careers[0]["career"], text_to_predict)
-            why_terms = top_careers[0]["why_terms"]
-            roadmap = build_roadmap(top_careers[0]["career"], text_to_predict)
-            courses = recommend_courses(skill_gap["missing"])
-            interview = interview_questions(top_careers[0]["career"])
-            fresher_interview = interview_questions(fresher[0]["career"]) if fresher else []
-            simulator_data = {"text": text_to_predict, "career": top_careers[0]["career"],
-                              "is_resume": source == "resume"}
-            job_results = fetch_job_listings(top_careers[0]["career"])
-            if source == "resume":
-                # The score needs the RAW resume (line breaks, bullets, emails), not cleaned text
-                resume_score = score_resume(text_to_predict, top_careers[0]["career"])
-                insights = resume_insights(text_to_predict, top_careers, skill_gap)
+            report = analyze(text_to_predict, source == "resume")
+            career = report["top_careers"][0]["career"]
+            simulator_data = {"text": text_to_predict, "career": career, "is_resume": source == "resume"}
+            job_results = fetch_job_listings(career)
+
+    if model is not None and not report:
+        report = {"route": sample_route()}      # the home page draws the sample resume's route
 
     return render_template(
         "index.html",
+        **report,
         input_text=input_text,
         found_skills=found_skills,
-        top_careers=top_careers,
-        fresher_roles=fresher,
-        insights=insights,
         readiness_rule=RULE,
         job_results=job_results,
         jobs_unavailable=job_results is None,
-        skill_gap=skill_gap,
-        resume_score=resume_score,
-        roadmap=roadmap,
-        why_terms=why_terms,
-        courses=courses,
         simulator_data=simulator_data,
-        interview=interview,
-        fresher_interview=fresher_interview,
         error=error,
         source=source,
         uploaded_name=uploaded_name
@@ -247,34 +313,56 @@ def comparison(text, top_before, new_text):
                             snapshot(model, new_text, predict_top_careers(new_text), career))
 
 
-def report_data(text, is_resume, source_label, jd="", compare=None):
-    """Everything the PDF report shows, computed with the same functions as the page.
-    compare: {"text", "name"} of a second version the user compared on the page, or None."""
+def analyze(text, is_resume):
+    """Everything the report shows. The page and the PDF both use it, so they always agree."""
     top_careers = predict_top_careers(text)
-    career = top_careers[0]["career"]
+    top = top_careers[0]
+    career = top["career"]
     skill_gap = analyze_skill_gap(career, text)
+    roadmap = build_roadmap(career, text)
     fresher = fresher_roles(text, top_careers)
+    # Evidence, score and notes need a resume: its RAW text (line breaks, bullets, emails), not cleaned text
+    insights = resume_insights(text, top_careers, skill_gap) if is_resume else None
+    score = score_resume(text, career) if is_resume else None
+    tags = insights["evidence"] if insights else None
+    found = extract_skills_from_text(text).split(", ") if is_resume else []
     return {
-        "source_label": source_label,
         "top_careers": top_careers,
+        "match_line": match_line(top, skill_gap, insights),
+        "not_sure": is_not_sure(top_careers, is_resume),
         "fresher_roles": fresher,
-        "why_terms": top_careers[0]["why_terms"],
-        "resume_score": score_resume(text, career) if is_resume else None,
+        "why_terms": top["why_terms"],
         "skill_gap": skill_gap,
-        "insights": resume_insights(text, top_careers, skill_gap) if is_resume else None,
-        "roadmap": build_roadmap(career, text),
-        "courses": recommend_courses(skill_gap["missing"]),
+        "insights": insights,
+        "route": build_route(skill_gap, tags, top["label"]),
+        "closing": closing_steps(skill_gap, roadmap, recommend_courses(skill_gap["missing"])),
+        # A skill that is also a career's name ("Data Science") would read as a career here
+        "other_skills": [s for s in found if s and s not in skill_gap["have"] and not is_career_name(s, PROFILES)],
+        "notes": resume_notes(model.named_steps["tfidf"], text, skill_gap, tags, roadmap) if is_resume else [],
+        "resume_score": score,
+        # without the tip about missing skills: the route shows those
+        "score_tips": [tip for tip in score["tips"] if not tip.startswith(MISSING_SKILLS_TIP)] if score else [],
         "interview": interview_questions(career),
         "fresher_interview": interview_questions(fresher[0]["career"]) if fresher else [],
+    }
+
+
+def report_data(text, is_resume, source_label, jd="", compare=None):
+    """Everything the PDF report shows: the page's analysis, plus what the user added on the page.
+    compare: {"text", "name"} of a second version the user compared on the page, or None."""
+    report = analyze(text, is_resume)
+    return {
+        **report,
+        "source_label": source_label,
         "jd_match": jd_match(text, jd, is_resume) if jd.strip() else None,
-        "compare": ({**comparison(text, top_careers, compare["text"]), "after_name": compare["name"]}
+        "compare": ({**comparison(text, report["top_careers"], compare["text"]), "after_name": compare["name"]}
                     if compare and is_resume else None),
     }
 
 
 @app.route("/report", methods=["POST"])
 def download_report():
-    """'Download report (PDF)': the results bar posts the analyzed text here."""
+    """'Download PDF': the report's title bar posts the analyzed text here."""
     if too_many_requests():     # building a PDF is the heaviest request, so it shares the /api limit
         return TOO_MANY, 429
     if model is None:
@@ -302,9 +390,7 @@ def download_report():
 
 def too_many_requests():
     """True if this visitor is over the /api rate limit (features/rate_limit.py)."""
-    # On Render, Cloudflare puts the visitor's real IP in True-Client-IP; remote_addr would be the proxy
-    ip = request.headers.get("True-Client-IP") or request.remote_addr
-    return not rate_limit.allow(ip)
+    return not rate_limit.allow(rate_limit.client_ip(request))
 
 
 TOO_MANY = "Too many requests. Wait a minute and try again."
@@ -372,6 +458,39 @@ def api_compare():
     # shortcut: a version over the /report text limit is silently left out of the PDF, add a note if people hit it
     after_text = new_text if len(new_text) <= MAX_SIMULATE_TEXT else ""
     return jsonify({**comparison(text, predict_top_careers(text), new_text), "after_text": after_text})
+
+
+# Everything the page loads: its own files, Google Fonts (B612), data: images. Nothing inline, no eval.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",   # the mic is the voice input
+}
+
+
+@app.after_request
+def add_security_headers(response):
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.endpoint != "static":            # pages and /api hold resume results: browsers and proxies must not keep them
+        response.headers.setdefault("Cache-Control", "no-store")
+    if os.environ.get("RENDER") == "true":      # Render serves everything over HTTPS; local http must not get HSTS
+        response.headers.setdefault("Strict-Transport-Security", "max-age=15552000")
+    return response
 
 
 @app.errorhandler(413)

@@ -1,7 +1,8 @@
 """
-Readiness verdict for the top career, and a warning when the resume can't separate the top two.
+Readiness for the top career, and a warning when the resume can't separate the top two.
 
-The verdict uses two things the page already shows: the match band of the top career
+It states what was found (how many key skills are proven, which are missing). It never tells the reader
+to apply: a resume alone can't show that. The level behind it uses two things the page already shows: the match band of the top career
 (strong / moderate / weak, from features/ranking.py) and the evidence tag of each of the career's
 key skills (features/evidence.py). The thresholds below are DESIGN CHOICES, not measured from data.
 """
@@ -15,7 +16,11 @@ SKILLS_NEEDED = 3
 CLOSE_GAP = 10
 SECTIONS_THAT_HELP = ["Projects", "Experience", "Skills", "Education"]
 
-READY, ONE_PROJECT, NOT_READY = "Ready to apply", "1 project away", "Not ready yet"
+# The three levels, named by what was found. "Compare versions" shows them as before and after.
+READY = f"{SKILLS_NEEDED} or more key skills proven"
+ONE_PROJECT = f"{SKILLS_NEEDED} or more key skills found"
+NOT_READY = f"Weak match, or fewer than {SKILLS_NEEDED} key skills found"
+MISSING_NAMED = 3   # name this many missing skills, then "and N more" (the route lists them all)
 RULE = [
     (READY, f"A strong or moderate match, and at least {SKILLS_NEEDED} of the career's key skills are "
             "proven in a project, internship or job."),
@@ -30,8 +35,36 @@ def join_words(words):
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
+def count_skills(number):
+    return "No key skills" if number == 0 else f"{number} key skill{'' if number == 1 else 's'}"
+
+
+def facts(level, band, have, proven, missing):
+    """The readiness line, e.g. "3 key skills proven. Still missing: Machine Learning, R"."""
+    if level == READY:
+        found = f"{count_skills(len(proven))} proven."
+    elif have:
+        found = f"{count_skills(len(have))} found, {len(proven) or 'none'} proven."
+    else:
+        found = "No key skills found."
+    named, rest = missing[:MISSING_NAMED], len(missing) - MISSING_NAMED
+    gaps = ("Still missing: " + ", ".join(display_skill(s) for s in named) + (f" and {rest} more" if rest > 0 else "")
+            if missing else "None missing")
+    return f"{'Weak match. ' if band == 'weak' else ''}{found} {gaps}"
+
+
+def match_line(top_career, skill_gap, insights):
+    """The line under the report's title, on the page and in the PDF. insights is None for typed skills."""
+    found, missing = len(skill_gap["have"]), len(skill_gap["missing"])
+    parts = [f"{found} of {skill_gap['total']} key skills found"]
+    if insights and found:
+        parts.append(f"{insights['readiness']['proven'] or 'none'} proven")
+    parts.append(f"{missing or 'none'} missing")
+    return f"{top_career['percent']}% match ({top_career['band']}). {', '.join(parts)}."
+
+
 def next_step(level, career_label, have, proven, missing, tags):
-    """The shortest way up one level, in one sentence (None when already ready)."""
+    """The shortest way up one level, in one sentence (None at the top level)."""
     if level == READY:
         return None
     if level == ONE_PROJECT:
@@ -50,7 +83,7 @@ def next_step(level, career_label, have, proven, missing, tags):
 
 
 def readiness(top_career, tags):
-    """{"level", "career", "proven", "have", "total", "next_step"} for the top career.
+    """{"level", "facts", "career", "proven", "have", "total", "next_step"} for the top career.
     top_career is the first item of rank_careers; tags come from evidence_tags."""
     key_skills = CAREER_SKILLS.get(top_career["career"], [])
     have = [s for s in key_skills if s in tags]
@@ -64,6 +97,7 @@ def readiness(top_career, tags):
         level = NOT_READY
     return {
         "level": level,
+        "facts": facts(level, top_career["band"], have, proven, missing),
         "career": top_career["label"],
         "proven": len(proven),
         "have": len(have),
@@ -96,7 +130,7 @@ def low_information(top_careers, text):
 
 
 def resume_insights(text, top_careers, skill_gap):
-    """Evidence tags, readiness verdict and low-information warning for an UPLOADED resume
+    """Evidence tags, readiness and low-information warning for an UPLOADED resume
     (the page and the PDF both call this, so they always agree)."""
     tags = evidence_tags(text, set(KNOWN_SKILLS) | set(skill_gap["have"]))
     return {"evidence": tags, "readiness": readiness(top_careers[0], tags),

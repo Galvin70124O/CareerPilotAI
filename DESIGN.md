@@ -1,123 +1,143 @@
 ---
-name: CareerPilot AI, printed career report
-description: Warm off-white paper, black ink, Newsreader headings and figures, and one Prussian-blue accent that is used only for the resume score figure, the confidence figure and the career-match bars. The results page reads like a printed report, not a dashboard.
+name: CareerPilot AI, your career as a flight plan
+description: A near-white neutral page with the colours of a sectional aeronautical chart. The report opens with a route from the resume to the career, solid through the skills found and dashed through the missing ones.
 source_of_truth: static/css/theme.css (tokens) and static/css/app.css (components)
 
 colors:
   light:
-    bg: "#f7f5f0"            # page ground, warm paper
-    panel: "#fcfbf8"         # input card, loading panel
-    panel-2: "#f2efe9"       # one tone step down: chips, drop zone
-    fill: "#ebe8e2"          # bar and ring tracks
-    border: "#e5e3df"        # hairline rules
-    border-strong: "#c8c4be" # dashed "missing" chips, step markers
-    border-control: "#8a857b" # outlines of form controls and buttons (3:1)
-    rule: "#1a1917"          # the rule above each report section
-    text: "#1a1917"          # ink, 16:1 on paper
-    text-2: "#55524b"        # secondary, 7.2:1
-    text-3: "#6e6a62"        # muted, 4.9:1
-    ink: "#1a1917"           # primary buttons
-    accent: "#1e4d78"        # Prussian blue, 8.1:1
-    score-strong: "#2d6a3e"
-    score-needs-work: "#8a5a00"
-    score-weak: "#b0281f"
+    bg: "#fafafa"             # page, near-white and neutral
+    panel: "#ffffff"          # input card, buttons, form fields
+    panel-2: "#f1f2f1"        # one tone step down: drop zone, quoted lines
+    fill: "#d9dcda"           # bar tracks
+    border: "#d9dcda"         # hairline rules
+    border-control: "#737c76" # outlines of form controls and buttons, 4.1:1
+    ink: "#17201a"            # text, bars, focus, 16:1 on the page
+    ink-2: "#4b554e"          # secondary text, 7.4:1 on the page, 5.4:1 on the route band
+    field: "#cfe2c5"          # the route band
+    route: "#9c0f5a"          # solid line, proven markers, main button
+    on-route: "#ffffff"
+    gap: "#1b4a8a"            # dashed line, missing markers, notes on what to add
+    board: "#14211a"          # the top 3 careers block
+    board-ink: "#ffffff"
+    board-ink-2: "#b7c8bd"
+    board-line: "#35483d"
+    pos: "#2d6a3e"            # better
+    neg: "#b0281f"            # worse, errors
   dark:
-    bg: "#171614"
-    panel: "#1f1e1b"
-    panel-2: "#262521"
-    fill: "#2c2a26"
-    border: "#34322e"
-    border-strong: "#4a4741"
-    border-control: "#77726a"
-    rule: "#b8b3a8"          # softer than full ink, which glares on dark
-    text: "#eeebe4"
-    text-2: "#b8b3a8"
-    text-3: "#9a958a"
-    ink: "#eeebe4"
-    accent: "#8db6dd"
-    score-strong: "#7cc08c"
-    score-needs-work: "#d9a640"
-    score-weak: "#ef8a7f"
+    bg: "#121413"
+    panel: "#1b1e1c"
+    panel-2: "#1b1e1c"
+    fill: "#313733"
+    border: "#313733"
+    border-control: "#7e8882"
+    ink: "#ecefec"
+    ink-2: "#b5bdb7"
+    field: "#1f3524"
+    route: "#f78fc2"
+    on-route: "#17201a"
+    gap: "#92bdf2"
+    board: "#0a140e"
+    board-ink: "#ffffff"
+    board-ink-2: "#b7c8bd"
+    board-line: "#2f4136"
+    pos: "#7cc08c"
+    neg: "#ef8a7f"
 
 typography:
-  display: { family: "Newsreader (Google Fonts, OFL)", weight: 500, use: "headings and big figures" }
-  text: { family: "system-ui (Segoe UI, San Francisco, Roboto)", use: "reading text and controls" }
-  scale:            # rem, so the browser text-size setting applies; px at the default 16px
-    hero: { desktop: "3.75rem (60px, 56px beside the input card)", phone: "2.375rem (38px)", line-height: 1.04, tracking: "-0.025em" }
-    h1-figures: { desktop: "2.5rem (40px)", phone: "1.875rem (30px)" }
-    h3-sections: { desktop: "1.5rem (24px)", phone: "1.375rem (22px)", line-height: 1.2 }
-    lg: "1.125rem (18px)"
+  family: "B612 (Google Fonts, OFL), then Verdana. Drawn for cockpit screens. Weights 400 and 700 only."
+  brackets: "B612 draws ( and ) almost square, so those two characters come from a system font"
+  scale:              # rem, so the browser text-size setting applies; px at the default 16px
+    score: "4.5rem (72px)"
+    hero: { desktop: "3.5rem (56px)", narrow: "2.125rem (34px)" }
+    h1: { desktop: "3rem (48px)", narrow: "2rem (32px)" }
+    h2: { desktop: "1.625rem (26px)", narrow: "1.375rem (22px)" }
+    h3: "1.0625rem (17px)"
     base: "1rem (16px), line-height 1.55"
     sm: "0.875rem (14px)"
     xs: "0.8125rem (13px)"
-  figures: "lining-nums tabular-nums on every number"
 
 rounded:
-  "0": "bars, report sections, job rows, tables"
-  sm: "4px: chips, tags, notes, tooltip"
-  md: "8px: buttons, inputs, textarea, drop zone"
-  lg: "12px: the input card and the loading panel only"
-  round: "50%: true circles only (score ring, roadmap step markers, tip numbers)"
-  pills: none
+  "0": "buttons, fields, bars, sections, tables"
+  lg: "2px: the input card, alerts and badges"
 
-spacing: "4px grid: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80"
-sizes: { tap-target: 44px, control-height: 40px, header: "60px (56px on phones)", page-max: 1120px }
-motion: { fast: 120ms, sheet: 180ms, ease-out: "cubic-bezier(0.22, 1, 0.36, 1)", entrance: "240ms rise of 6px, 40ms stagger", press: "scale(0.97), 160ms" }
+spacing: "4px grid: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80"
+sizes: { tap-target: 44px, control-height: 44px, header: 64px, page-max: 1240px }
+motion: { fast: 120ms, sheet: 180ms, ease-out: "cubic-bezier(0.22, 1, 0.36, 1)", press: "scale(0.98)" }
+breakpoints: { route-turns-vertical: 1100px, compare-table-stacks: 640px, phone-tweaks: 560px }
 ---
 
 # CareerPilot AI design
 
-The app should feel like a career report printed on good paper. Headings and figures are set in Newsreader, reading text in the system font, everything in black ink on warm paper. Sections are separated by rules, not boxes. The tokens live in `static/css/theme.css`; `app.css` uses only those variables.
+The report is a flight plan: it starts at your resume, passes the skills you have and the ones you're missing, and ends at the career. The tokens live in `static/css/theme.css`. `app.css` uses only those variables.
 
-## The accent rule
+## What each colour means
 
-The Prussian-blue accent appears in exactly three places:
+| Colour | Used for | Never for |
+|---|---|---|
+| Green band (`field`) | The background of the route | The page or any other section |
+| Magenta (`route`) | The solid line, proven markers, the main button | Headings, links, bars |
+| Blue (`gap`) | The dashed line, missing markers, notes on what to add or fix | Links or decoration |
+| Green-black (`board`) | The top 3 careers block | Other sections |
+| Green and red (`pos`, `neg`) | Better and worse in the comparisons, errors | Scores or bars |
 
-1. The resume score figure (the number inside the score ring).
-2. The confidence figure and its bar in the summary.
-3. The career-match bars (the top match in full blue, the runners-up in a lighter mix of the same blue).
+Everything else is ink: text, links, bars, tabs and the focus ring.
 
-Everything else is ink: buttons, links, focus rings, tabs, the drop zone, the loading state, the current roadmap step, selected what-if chips and the "Why this match" words (ink semibold on a paper chip). If a new element seems to need colour, use weight or size first.
+Colour is never the only cue. Each kind of skill has its own marker shape and a printed word, a change keeps its sign (+3, −2) or its word (up, weaker), and every bar has its figure beside it. Text contrast is at least 4.5:1 in both themes.
 
-The green, amber and red score colours are not accents. They mean strong, needs work and weak, and appear only on the score ring, the score breakdown bars, skill chips you already have, roadmap steps you have done, error states, and the changes in "Compare with another version" (green = better, red = worse). A change is never colour alone: it keeps its sign or word (+3, −2, up, weaker), and a change that is neither better nor worse (a different 2nd match) stays ink. `tests/test_ui.py` checks the ring, breakdown and change colours.
+## The route
 
-## Layout
+- **Height is evidence.** Proven skills sit highest, then coursework, then claimed. Missing skills are at the bottom. The career is back on the top line, so the last leg reads as "learn these to get there".
+- **Solid line** between skills found, **dashed line** through missing ones and up to the career.
+- **Markers** (`mark()` in `macros.html`): filled triangle for proven, triangle with a dot for coursework, open triangle for claimed or typed, crossed circle for missing, solid dot for the start, compass circle for the career.
+- At 1100px and below it becomes a vertical list with the same markers and line.
+- It is an ordered list in the HTML, and the drawing is hidden from screen readers. They read each stop's name and state.
+- `features/route.py` decides the order and the levels. `.y0` to `.y3` in `app.css` and the lines in `route.html` use the same percentages (10, 36, 62, 88).
 
-- **Home:** a left-aligned Newsreader headline with the subtitle and facts, beside the input card (one column on phones). Below it, "What's in your report" is a ruled contents list of four items, with no cards and no icons.
-- **Results:** a masthead with the "Career report" title, what was analyzed and the three actions. A summary row of four figures sits between a 2px ink rule and a hairline. Then the sections, as a two-column spread on desktop (careers and gap, score and roadmap, courses and what-if, then jobs across the full width) and one column on phones. The DOM order is the reading order; `grid-template-areas` place them on desktop.
-- Breakpoints: 560px (phone tweaks), 760px (type scale steps down), 1024px (two columns).
+## Report order
+
+1. Title, the match line ("49% match (moderate). 6 of 8 key skills found, 3 proven, 2 missing.") and the actions
+2. Your route
+3. What closes the gap: one row per missing skill, with the readiness line beside it
+4. Top 3 careers
+5. Notes on your resume (uploaded resumes only)
+6. Resume score (uploaded resumes only)
+7. Prepare and apply: Try a skill, Match a job ad, Compare versions, Practice interviews and Remote jobs, closed until opened
+
+The PDF uses the same order and wording.
 
 ## Components
 
 | Component | Rules |
 |---|---|
-| Report section | No box: `border-top: 1px solid var(--rule)`, 20px above the heading. Heading is an h2 in Newsreader, with a 14px subtitle in `text-2`. Sub-headings ("You have", "Tips to improve") are h3 in the system font, 14px semibold, sentence case. |
-| Summary figures | 40px Newsreader, tabular figures. The confidence figure is the accent; the career name is 32px and may wrap. Thin vertical rules between figures, with 16-24px of space beside each rule. |
-| Buttons | Primary: ink fill, paper text. Secondary: paper fill, `border-control` outline. 8px radius, 40px tall (44px on touch screens), press scales to 0.97. No shadows. |
-| Links | Ink, underlined with a 1px `border-strong` line that darkens to ink on hover. |
-| Tabs | Underline tabs: the selected one has a 2px ink rule. 44px tall. |
-| Input card | The only floating card: `panel` fill, hairline border, 12px radius, no shadow. |
-| Drop zone | Dashed `border-control` outline, `panel-2` fill, 8px radius. The upload icon sits on its own, with no tile. |
-| Chips | 4px radius. Default: `panel-2` fill and a hairline. Have: green tint with a check. Missing: dashed outline. Why this match: ink semibold on `panel-2`. Single letters ("R") keep a 44px minimum width. |
-| Bars | Native `<progress>`, 6px, square ends. Default value colour is `text-2`. Accent only on career-match and confidence bars; level colours on the score breakdown. |
-| Score ring | SVG circle in the level colour with square ends; the figure inside is the accent. |
-| Roadmap | A vertical timeline with circular step markers: green filled when a stage is complete, an ink outline for the current stage. |
-| Long lists | Ten items, then a `<details>` with a 44px "Show all N" / "Show fewer" summary (works without JavaScript). |
-| Jobs | Ruled listing rows, not boxes: a Newsreader title link, "Company · Location", then "View job". |
-| Tooltip | The one element with a shadow, because it floats. Inverted ink, 8px radius. |
-| Logo | A compass needle in ink with no tile; it uses `currentColor`. The favicon switches to paper colour in dark mode; the PNG icons put the mark on a paper square. |
+| Buttons | Square, 44px tall, bold. Main: magenta fill, one per form. Secondary: panel fill with a `border-control` outline. No shadow. |
+| Input card | The one card: `panel` fill, hairline border, 2px corners. |
+| Drop zone | Dashed `border-control` outline on `panel-2`. |
+| Tabs | Underlined. The selected tab has an ink rule. |
+| Focus | A 3px ink ring with a 2px gap in the page colour, on every control. White on the careers board. |
+| Closing rows | A dashed blue rule above each missing skill, a solid ink rule above the last row. |
+| Careers board | A table with ruled rows: career, match, status, the skills it matched on. No animation. |
+| Notes | The resume's own line on the left, its notes on the right. On narrow screens the notes go below the line. |
+| Bars | Native `<progress>`, always ink, square ends. |
+| Closed sections | Native `<details>` with a 60px row: the name, what opening it gives you, a chevron. They work without JavaScript. |
+| Long lists | Ten items, then "Show all N" / "Show fewer". |
+| Tooltip | Inverted ink, square, no shadow. |
+| Logo | A compass needle in `currentColor`, no tile. Rebuild the image files with `tools/make_brand_assets.py`. |
+
+## Wording
+
+- State what was found. Never tell the reader they are ready or should apply: a resume alone can't show that.
+- No brackets in headings or labels: "Sample resume: Alex Morgan", "Advocate, Legal & Social Services". Running text may use them.
+- Say "found", "proven", "coursework", "claimed" and "missing" the same way on the page and in the PDF.
 
 ## Do
 
-- Use the tokens; never hard-code a colour in `app.css`.
-- Keep figures in Newsreader with tabular numbers.
-- Separate content with rules and space; make the most important thing the largest.
-- Give every control a 44px target on touch screens and a visible ink focus ring.
-- Check light and dark, at 390px and 1440px, before calling a change done.
+- Use the tokens. Never write a colour in `app.css`.
+- Wrap long names; never cut them off.
+- Put hover styles for touch screens under `@media (hover: none)`, so a tapped button doesn't stay coloured.
+- Check light and dark at 390px and 1280px before calling a change done.
 
 ## Don't
 
-- Don't use the blue for anything except the three places above.
-- Don't add cards, icon tiles, eyebrow labels, pills, gradients or shadows on things at rest.
-- Don't use emoji or Unicode symbols as icons; use `icon()` (Lucide) from `templates/partials/macros.html`.
-- Don't add inline styles or inline JavaScript handlers (`tests/test_ui.py` checks).
+- No gradients, glow, shadows, pills, icon tiles or plane clip-art.
+- No emoji or Unicode symbols as icons. Use `icon()` (Lucide) from `macros.html`.
+- No inline styles, scripts or handlers: the Content-Security-Policy blocks them, and `tests/test_ui.py` checks.

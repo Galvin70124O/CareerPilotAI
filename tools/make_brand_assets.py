@@ -8,9 +8,9 @@ The Open Graph image is rendered from tools/og-image.html with headless Microsof
 or Chrome if one is installed (see make_og_image below).
 
 The logo: a compass ring and a needle that points up and to the right, drawn in black ink with
-no tile (printed-report style, see static/css/theme.css). The solid half of the needle is an
+no tile (colours from static/css/theme.css). The solid half of the needle is an
 arrowhead that pokes out of the ring: direction (compass) + growth (upward arrow). Everything is
-drawn on a 32 x 32 grid so it stays sharp at 16px. The PNG icons put the ink mark on a paper
+drawn on a 32 x 32 grid so it stays sharp at 16px. The PNG icons put the ink mark on a near-white
 square, so they read on light and dark browser tabs and home screens.
 """
 import os
@@ -23,12 +23,12 @@ from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "static", "img")
 
-INK = "#1A1917"           # --text (light) in static/css/theme.css
-PAPER = "#F7F5F0"         # --bg (light): ink on paper
-INK_DARK = "#EEEBE4"      # --text (dark): the mark on dark backgrounds
+INK = "#17201A"           # --ink (light) in static/css/theme.css
+PAPER = "#FAFAFA"         # --bg (light): the page colour behind the ink
+INK_DARK = "#ECEFEC"      # --ink (dark): the mark on dark backgrounds
 
 # Geometry on a 32 x 32 grid (no tile, so the mark uses more of the square)
-ICON_RADIUS = 6           # corner of the paper square in the PNG icons
+ICON_RADIUS = 6           # corner of the near-white square in the PNG icons
 RING = {"cx": 16, "cy": 16, "r": 12, "width": 2, "opacity": 0.4}
 NEEDLE_HEAD = [(26.8, 5.2), (13.1, 13.1), (18.9, 18.9)]   # arrowhead, pointing up-right, past the ring
 NEEDLE_TAIL = [(7, 25), (13.1, 13.1), (18.9, 18.9)]       # the other half of the compass needle
@@ -66,7 +66,7 @@ def hex_rgb(color):
 
 
 def logo_png(size, rounded=True):
-    """The ink mark on a paper square. Drawn with Pillow at 8x size, then shrunk (smooth edges)."""
+    """The ink mark on a near-white square. Drawn with Pillow at 8x size, then shrunk (smooth edges)."""
     scale = size * 8 / 32
     big = Image.new("RGBA", (size * 8, size * 8), (0, 0, 0, 0))
     draw = ImageDraw.Draw(big)
@@ -125,7 +125,7 @@ def main():
             f.write(svg)
         print("wrote", name)
     logo_png(32).save(os.path.join(OUT, "favicon-32.png"), optimize=True)
-    # iOS rounds the corners itself and doesn't like transparency: full square of paper
+    # iOS rounds the corners itself and doesn't like transparency: full near-white square
     logo_png(180, rounded=False).convert("RGB").save(os.path.join(OUT, "apple-touch-icon.png"), optimize=True)
     logo_png(512).save(os.path.join(OUT, "logo-512.png"), optimize=True)
     print("wrote favicon-32.png, apple-touch-icon.png, logo-512.png")

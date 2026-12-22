@@ -1,24 +1,21 @@
-{# Empty state before anything is analyzed: what the report will contain, set like a contents page #}
-<section class="preview" aria-labelledby="preview-title">
-  <div class="container">
-    <h2 class="preview-title" id="preview-title">What's in your report</h2>
-    <ul class="preview-grid">
-      <li class="preview-item">
-        <h3>Career match</h3>
-        <p>Your top 3 careers out of {{ career_count }}, with confidence.</p>
-      </li>
-      <li class="preview-item">
-        <h3>Resume score</h3>
-        <p>An ATS-style score with a checklist and concrete tips.</p>
-      </li>
-      <li class="preview-item">
-        <h3>Skill gap &amp; roadmap</h3>
-        <p>What you have, what's missing and free resources to learn it.</p>
-      </li>
-      <li class="preview-item">
-        <h3>What-if simulator</h3>
-        <p>See how learning a skill would change your results.</p>
-      </li>
-    </ul>
-  </div>
-</section>
+{# Home page before anything is analyzed: the sample resume's real route, then what else the report holds.
+   Needs: route (None when model.pkl is missing). app.js hides .preview while a resume is analyzed. #}
+<div class="preview">
+  {% if route %}
+    <section class="field" aria-labelledby="sample-route-title">
+      <div class="container">
+        <h2 class="section-title" id="sample-route-title">The sample resume's route to {{ route.points[-1].name }}</h2>
+        <p class="section-lead"><span class="wide-only">The higher the line, the stronger the evidence. </span>Solid where a skill is found, dashed through the ones to learn.</p>
+        {% include "partials/route.html" %}
+      </div>
+    </section>
+  {% endif %}
+  <section class="container contents" aria-labelledby="contents-title">
+    <h2 class="section-title" id="contents-title">Also in the report</h2>
+    <dl>
+      <div><dt>Top 3 careers</dt><dd>How closely your resume matches each one, and why.</dd></div>
+      <div><dt>Notes on your own lines</dt><dd>What each line proves, and where a number is missing.</dd></div>
+      <div><dt>Resume score</dt><dd>Six checks out of 100, with the fixes that matter most.</dd></div>
+    </dl>
+  </section>
+</div>
