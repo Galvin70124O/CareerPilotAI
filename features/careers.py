@@ -6,9 +6,15 @@ misleading on their own, so we show a clearer name on the page. Add more here if
 """
 DISPLAY_NAMES = {
     # The "Advocate" resumes are lawyers AND victim/patient/customer advocates
-    "Advocate": "Advocate (Legal & Social Services)",
+    "Advocate": "Advocate, Legal & Social Services",
 }
 
 
+def is_career_name(skill, careers):
+    """True for a skill that is also a career's name, such as "data science" or "blockchain"."""
+    return skill.lower() in {name.lower() for career in careers for name in (career, display_name(career))}
+
+
 def display_name(career):
-    return DISPLAY_NAMES.get(career, career)
+    # "SDE (Fresher)" -> "SDE, Fresher": round brackets look square in the page font (B612)
+    return DISPLAY_NAMES.get(career, career).replace(" (", ", ").replace(")", "")

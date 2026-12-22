@@ -1,7 +1,7 @@
 import pandas as pd
 
 from data.prepare_data import DROPPED_CATEGORIES, fix_labels
-from features.careers import display_name
+from features.careers import display_name, is_career_name
 from features.skills import CAREER_SKILLS
 
 
@@ -40,5 +40,16 @@ def test_dropped_categories_have_no_skills_entry():
 
 
 def test_display_name():
-    assert display_name("Advocate") == "Advocate (Legal & Social Services)"
+    assert display_name("Advocate") == "Advocate, Legal & Social Services"
     assert display_name("Java Developer") == "Java Developer"
+
+
+def test_no_career_name_is_shown_with_brackets():
+    # B612, the page font, draws round brackets like square ones
+    assert display_name("Software Development Engineer (Fresher)") == "Software Development Engineer, Fresher"
+    assert not any("(" in display_name(career) or ")" in display_name(career) for career in CAREER_SKILLS)
+
+
+def test_a_skill_that_is_also_a_career_is_recognised():
+    assert is_career_name("data science", CAREER_SKILLS) and is_career_name("Blockchain", CAREER_SKILLS)
+    assert not is_career_name("python", CAREER_SKILLS) and not is_career_name("sql", CAREER_SKILLS)
