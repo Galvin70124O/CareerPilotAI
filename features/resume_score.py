@@ -112,7 +112,7 @@ def score_resume(text, career):
         points = SCORE_WEIGHTS["sections"] * len(missing_sections) / len(sections)
         tips.append((points, "Add: " + ", ".join(missing_sections) + ". ATS systems look for clear headings like these.", "sections"))
 
-    # 2) Length & readability
+    # 2) Length & readability. From here on every failed check adds its own tip: the report shows it as the reason
     bullets = [line for line in lines if re.match(BULLET, line)]
     long_paragraphs = [line for line in lines if len(line.split()) > 40]
     good_length = IDEAL_WORDS[0] <= word_count <= IDEAL_WORDS[1]
@@ -127,7 +127,7 @@ def score_resume(text, career):
     if long_paragraphs:
         tips.append((SCORE_WEIGHTS["length"] / 3,
                      f'Split this long paragraph into 2-3 bullet points: "{short_quote(long_paragraphs[0])}"', "length"))
-    elif len(bullets) < 5:
+    if len(bullets) < 5:
         tips.append((SCORE_WEIGHTS["length"] / 3 * (1 - bullet_part),
                      "Use bullet points for experience and projects; recruiters scan, they don't read.", "length"))
     if not good_length:
@@ -185,12 +185,13 @@ def score_resume(text, career):
     checklist.append({"text": f"No lines over {LONG_LINE_CHARS} characters", "ok": not very_long_lines, "check": "red_flags"})
     checklist.append({"text": f'Not overusing "I/me/my": {i_count} found', "ok": not too_much_i, "check": "red_flags"})
     flag_points = SCORE_WEIGHTS["red_flags"] / len(red_flag_checks)
-    if not has_email or not phone_found:
-        tips.append((flag_points * 2, "Put your email and phone number at the top; without them a recruiter can't contact you.", "red_flags"))
+    no_contact = [name for name, found in [("email", has_email), ("phone number", phone_found)] if not found]
+    if no_contact:
+        tips.append((flag_points * 2, f"Add your {' and '.join(no_contact)} at the top, so a recruiter can contact you.", "red_flags"))
     if too_much_i:
         i_line = next((line for line in lines if re.search(r"\bI\b", line)), "")
         tips.append((flag_points, f'Drop "I" and start with the verb: "{short_quote(i_line, 50)}" → "Built…"', "red_flags"))
-    if very_long_lines and not long_paragraphs:
+    if very_long_lines:
         tips.append((flag_points, f'Shorten this very long line: "{short_quote(very_long_lines[0], 50)}"', "red_flags"))
 
     # Total and breakdown

@@ -60,18 +60,23 @@ def learn(skill, career_label, source):
     return f"Learn {display_skill(skill)}. It is a key skill for {career_label} and missing from your {source}."
 
 
-def is_prove_first(level, have, missing):
-    """True when the next step is to use skills the resume already has, False when it is to learn a missing one.
-    "Fix first" puts the matching row on top, so its first row is what "Do this first" says."""
-    return level == ONE_PROJECT or not missing or (level == NOT_READY and len(have) >= SKILLS_NEEDED)
+def is_prove_first(level, missing):
+    """True when the next step is to prove skills the resume already has, False when it is to learn a missing one.
+    "Fix first" puts the matching row on top."""
+    return level == ONE_PROJECT or not missing
+
+
+def is_only_match_weak(level, have):
+    """Enough key skills, but the match itself is weak."""
+    return level == NOT_READY and len(have) >= SKILLS_NEEDED
 
 
 def next_step(level, career_label, have, proven, missing, tags):
     """The one thing to do first, in a sentence. None when every key skill is proven."""
-    if level == NOT_READY and len(have) >= SKILLS_NEEDED:     # enough skills, but the match itself is weak
+    if is_only_match_weak(level, have):
         return (f"Build one project that uses {join_words([display_skill(s) for s in have[:SKILLS_NEEDED]])}, "
                 f"then list it under Projects so the resume reads clearly as {career_label}.")
-    if not is_prove_first(level, have, missing):
+    if not is_prove_first(level, missing):
         return learn(missing[0], career_label, "resume")
     # coursework skills first: they are closest to proven
     unproven = sorted((s for s in have if s not in proven), key=lambda s: -STRENGTH[tags[s]])
@@ -86,6 +91,8 @@ def first_step(top_career, skill_gap, insights, score):
         text = insights["readiness"]["next_step"]
     else:
         text = learn(skill_gap["missing"][0], top_career["label"], "list") if skill_gap["missing"] else None
+    if insights and is_only_match_weak(insights["readiness"]["level"], skill_gap["have"]):
+        return {"text": text, "link": "See your matches", "target": "careers"}
     if text:
         return {"text": text, "link": "See the steps", "target": "fix-first"}
     if insights:        # every key skill is proven: the tip that wins back the most marks, or the one about job ads
@@ -115,7 +122,7 @@ def readiness(top_career, tags):
         "have": len(have),
         "total": len(key_skills),
         "next_step": next_step(level, top_career["label"], have, proven, missing, tags),
-        "prove_first": is_prove_first(level, have, missing),
+        "prove_first": is_prove_first(level, missing),
     }
 
 

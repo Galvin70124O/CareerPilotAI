@@ -164,6 +164,13 @@ def test_do_this_first_is_the_readiness_step_and_links_to_the_fixes():
     assert step["text"].startswith("Learn Machine Learning.") and step["target"] == "fix-first"
 
 
+def test_do_this_first_for_a_weak_match_points_at_the_matches_not_at_a_skill_to_learn():
+    tags = {"python": PROVEN, "sql": PROVEN, "tableau": PROVEN}
+    weak = with_band("weak")
+    step = first_step(weak, {"have": list(tags), "missing": ["r"]}, {"readiness": readiness(weak, tags)}, SCORE)
+    assert step["text"].startswith("Build one project") and (step["link"], step["target"]) == ("See your matches", "careers")
+
+
 def test_do_this_first_falls_back_to_the_score_when_every_key_skill_is_proven():
     tags = dict.fromkeys(ALL_DS, PROVEN)
     step = first_step(DS, {"have": ALL_DS, "missing": []}, {"readiness": readiness(DS, tags)}, SCORE)

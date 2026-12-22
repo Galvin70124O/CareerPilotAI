@@ -85,6 +85,12 @@ def test_the_jump_menu_lists_the_sections_in_order_and_every_link_lands(monkeypa
     assert len(re.findall(r"<(?:section|div|header)\b", report)) == len(re.findall(r"</(?:section|div|header)>", report))
 
 
+def test_a_new_analysis_does_not_keep_the_section_the_reader_jumped_to(monkeypatch):
+    # without an action the form posts to the current address, "#fix-first" included, and the new report opens there
+    for html in (resume_page(monkeypatch), app.app.test_client().get("/").get_data(as_text=True)):
+        assert '<form method="POST" action="/" enctype="multipart/form-data" id="analyze-form" novalidate>' in html
+
+
 def test_the_jump_menu_leaves_out_notes_and_score_for_typed_skills(monkeypatch):
     html = page(monkeypatch, {"input_text": "linux, aws"})
     assert [name for _, name in jump_menu(html)] == ["Route", "Fix first", "Careers", "Tools"]

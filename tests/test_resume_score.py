@@ -75,6 +75,16 @@ def test_checks_split_into_lost_and_full_marks():
     assert checks["lost"][1]["why"] == ["Key skills for Data Science: 7 of 8"]
 
 
+def test_every_cause_of_a_lost_mark_is_named_and_none_reads_like_a_pass():
+    # one long paragraph is dense AND a very long line, with no bullets and no phone number
+    text = "Asha\nasha@example.com\nSkills\nPython\nExperience\n" + "Handled the monthly stock report for the regional team " * 8
+    why = {check["key"]: check["why"] for check in split_checks(score_resume(text, "Data Science"))["lost"]}
+    assert [reason.split(" ")[0] for reason in why["length"]] == ["Split", "Use", "Your"]
+    assert why["red_flags"][0] == "Add your phone number at the top, so a recruiter can contact you."
+    assert why["red_flags"][1].startswith("Shorten this very long line:") and len(why["red_flags"]) == 2
+    assert not any(reason.startswith("No ") for reasons in why.values() for reason in reasons)
+
+
 def test_every_check_that_lost_marks_says_why():
     for name in ["good_resume.txt", "weak_resume.txt"]:
         for career in ["Data Science", "Web Designing"]:
