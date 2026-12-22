@@ -6,25 +6,25 @@ A Flask web app that reads your resume (or the skills you type), predicts the ca
 
 ## Screenshots
 
-Screenshots use the sample resume `tests/fixtures/good_resume.txt` and **sample job data** (the live jobs list changes every day). The design reads like a printed career report: warm paper, black ink, Newsreader headings, and one blue accent kept for the score, the confidence figure and the career-match bars.
+Screenshots use the built-in sample resume (`data/sample_resume.txt`) and **sample job data**, because the live jobs list changes every day. The report is drawn as a flight plan. A solid line runs through the skills your resume shows, a dashed line through the ones it doesn't, and the career is where they lead.
 
-| Career report, desktop, light (sample job data) | Career report, desktop, dark (sample job data) |
+| Report, desktop 1280 px, light (sample job data) | Report, desktop 1280 px, dark (sample job data) |
 |---|---|
-| ![Career report in light mode, with sample job data](docs/screenshots/after-result-desktop-light.png) | ![Career report in dark mode, with sample job data](docs/screenshots/after-result-desktop-dark.png) |
+| ![Report in light mode: the route from resume to career, then the top 3 careers, with sample job data](docs/screenshots/after-result-desktop-light.png) | ![Report in dark mode, with sample job data](docs/screenshots/after-result-desktop-dark.png) |
 
-| Career report, phone 390 px, light | Career report, phone 390 px, dark | Before the redesign |
+| Report, phone 390 px, light | Report, phone 390 px, dark | The first version |
 |---|---|---|
-| <img src="docs/screenshots/after-result-mobile-light.png" alt="Career report on a phone in light mode, with sample job data" width="240"> | <img src="docs/screenshots/after-result-mobile-dark.png" alt="Career report on a phone in dark mode, with sample job data" width="240"> | <img src="docs/screenshots/before-result-mobile-dark.png" alt="The old single-column design, with sample job data" width="240"> |
+| <img src="docs/screenshots/after-result-mobile-light.png" alt="Report on a phone in light mode, with the route as a vertical list and sample job data" width="240"> | <img src="docs/screenshots/after-result-mobile-dark.png" alt="Report on a phone in dark mode, with sample job data" width="240"> | <img src="docs/screenshots/before-result-mobile-dark.png" alt="The first single-column design, with sample job data" width="240"> |
 
 | Home, desktop, light | Home, desktop, dark |
 |---|---|
-| ![Home page in light mode: headline beside the upload card](docs/screenshots/after-home-desktop-light.png) | ![Home page in dark mode](docs/screenshots/after-home-desktop-dark.png) |
+| ![Home page in light mode: headline beside the upload card, with the sample resume's route below](docs/screenshots/after-home-desktop-light.png) | ![Home page in dark mode](docs/screenshots/after-home-desktop-dark.png) |
 
 | Home, phone 390 px, light | Home, phone 390 px, dark | Loading steps | Link preview (1200 x 630) |
 |---|---|---|---|
 | <img src="docs/screenshots/after-home-mobile-light.png" alt="Home page on a phone in light mode" width="200"> | <img src="docs/screenshots/after-home-mobile-dark.png" alt="Home page on a phone in dark mode" width="200"> | ![Loading state with steps](docs/screenshots/after-loading-desktop-light.png) | ![Link preview card](docs/screenshots/og-image.png) |
 
-All screenshots (before/after, 1440 px and 390 px, light and dark) are in [`docs/screenshots/`](docs/screenshots/). The design rules (colours, type, radius, components) are in [`DESIGN.md`](DESIGN.md).
+More screenshots, including the older designs, are in [`docs/screenshots/`](docs/screenshots/). The design rules (colours, type, spacing, components) are in [`DESIGN.md`](DESIGN.md).
 
 ## Features
 
@@ -32,14 +32,17 @@ All screenshots (before/after, 1440 px and 390 px, light and dark) are in [`docs
 |---|---|
 | **One-click resume analysis** | Upload a `.txt`, `.pdf` or `.docx` (max 2 MB). Skills, prediction, score and everything below appear right away. |
 | **Try with a sample resume** | One click analyzes a built-in, fictional resume (`data/sample_resume.txt`), so visitors can see everything without uploading. |
-| **Download report (PDF)** | A clean 1-2 page PDF of the results (career matches, score + tips, skill gap, roadmap, courses), built with fpdf2 at `POST /report`. |
-| **Top 3 careers** | 42 career categories, with confidence percentages. Works for uploaded resumes and for typed or spoken skills (🎤, Chrome). |
+| **Your route** | The 8 key skills of your top career (`skills.json`) as one line from your resume to the career: proven, coursework, claimed, then missing. Each kind has its own marker shape and a printed word. On phones it becomes a vertical list, and screen readers get the same ordered list. |
+| **What closes the gap** | One row per missing skill: its step from the career's roadmap (`roadmaps.json`) and 1–2 free resources (official docs, Kaggle Learn, freeCodeCamp, Microsoft Learn, NPTEL, Khan Academy…). Every link in `courses.json` was checked to return HTTP 200 on 2026-10-20; skills without one get a YouTube search link. The readiness line beside it states what was found, such as "3 key skills proven. Still missing: Machine Learning, R". |
+| **Notes on your resume** | Your own lines with short notes beside them: the skill a line proves, a weak opening, a missing number, or a missing skill the work may have used (`features/notes.py`). Uploaded resumes only. |
+| **Download PDF** | The same report as a PDF, in the page's order and wording, built with fpdf2 at `POST /report`. |
+| **Top 3 careers** | 42 career categories, with match percentages and a plain status. Works for uploaded resumes and for typed or spoken skills (🎤, Chrome). |
 | **Resume Score** | ATS-style score out of 100 with a breakdown (sections, length & readability, action verbs, measurable impact, skill match, red flags), a ✓/✗ checklist and 3–5 tips that quote your resume. Weights live in `SCORE_WEIGHTS` in `features/resume_score.py`. |
-| **Skill Gap Analyzer** | The 8 key skills of your top career (`skills.json`), split into "you have" and "to learn next". |
-| **Career Roadmap** | Beginner → Intermediate → Job-ready steps for your top career (`roadmaps.json`). Steps you already cover are ticked; missing ones come first. |
-| **Course Recommender** | 1–2 free resources per missing skill (official docs, Kaggle Learn, freeCodeCamp, Microsoft Learn, NPTEL, Khan Academy…). Every link in `courses.json` was checked to return HTTP 200 on 2026-10-20; skills without one get a YouTube search link. |
-| **What-If Simulator** | Tick missing skills, click Simulate, and see before → after for the top 3 careers, confidence, skill gap and resume score. |
-| **Live remote jobs** | Jobs for your top career from the [Remotive API](https://remotive.com/api/remote-jobs) (4 s timeout, feed cached for 6 hours, i.e. at most 4 calls a day as Remotive's terms advise). Jobs whose title contains one of the career's `job_keywords` (`skills.json`) come first; if fewer than 3 match, other jobs fill the list marked **Related**. If the API fails, the page says "Live jobs are unavailable right now". Note: Remotive's free API currently returns the same ~10 jobs whatever you search for, so many careers only get Related jobs. |
+| **Try a skill** | Tick missing skills, click Show the change, and see before → after for the top 3 careers, match, key skills and resume score. |
+| **Match a job ad** | Paste a job description and see how well your resume fits it, which skills to work on, and where to name them (`features/jd_match.py`). |
+| **Compare versions** | Upload an edited version of your resume and see what changed in the score, matches, skills and evidence (`features/compare.py`). |
+| **Practice interviews** | 10 questions for your top career, each with a tip (`interview.json`). |
+| **Live remote jobs** | Jobs for your top career from the [Remotive API](https://remotive.com/api/remote-jobs) (4 s timeout, feed cached for 6 hours, i.e. at most 4 calls a day as Remotive's terms advise). Only jobs whose title contains one of the career's `job_keywords` (`skills.json`) are shown. If none match, or the API fails, the page says so in one line. Remotive's free API currently returns the same ~10 jobs whatever you search for, so many careers get none. |
 
 ## Dataset
 
@@ -80,7 +83,7 @@ Before the label fixes (43 careers) the same model scored 80.2% / 0.799 / 93.6% 
 - **Label noise we fixed** (rules in `data/prepare_data.py`, `fix_labels`):
   - "Data Science" contained many school science teachers. A Data Science resume that mentions teaching (teacher, classroom, grade, lesson, students) and **none** of the data tools (python, sql, statistics, R programming, tableau, power bi, data analysis, spark, pandas, machine learning, …) is moved to Education. 86 moved; a random sample of 10 was checked by hand and all were teachers/instructors.
   - "Management" was dropped: it's a job level found in every industry, not a career path, and the model only got 26% of them right.
-  - "Advocate" mixes lawyers (~28%) and victim/patient/customer advocates (~46%). The labels are kept (the model gets 88% right), but the page shows it as **"Advocate (Legal & Social Services)"** (`features/careers.py`).
+  - "Advocate" mixes lawyers (~28%) and victim/patient/customer advocates (~46%). The labels are kept (the model gets 88% right), but the page shows it as **"Advocate, Legal & Social Services"** (`features/careers.py`).
 - Using word pairs (bigrams) was about 1–2 points more accurate, but training needed ~930 MB RAM, more than Render's free tier allows.
 - The old version claimed 99.5% on a small dataset where every resume appeared ~6 times. That was data leakage.
 
@@ -138,12 +141,12 @@ Wait 60 seconds before running it again, because the limit is per minute.
 
 | Path | Purpose |
 |---|---|
-| `app.py` | Flask routes: `/` (the page) and `/api/simulate` (What-If Simulator) |
-| `features/` | One module per feature: `text_cleaning`, `skills`, `resume_score`, `roadmap`, `courses`, `simulator`, `jobs`, `careers` |
+| `app.py` | Flask routes: `/` (the page), `/report` (the PDF), `/api/simulate`, `/api/jd-match`, `/api/compare` |
+| `features/` | One module per feature, such as `route`, `notes`, `readiness`, `evidence`, `resume_score`, `jobs` and `report` |
 | `train.py` | Evaluation + training, saves `model.pkl` |
 | `data/prepare_data.py` | Downloads and cleans ResumeAtlas |
 | `skills.json`, `roadmaps.json`, `courses.json` | Per career: key `skills` + `job_keywords`; roadmaps; free courses per skill |
-| `templates/` | `index.html` (layout) + `partials/` (one file per section/card, `macros.html` for icons and the score ring) |
+| `templates/` | `index.html` (layout) + `partials/` (one file per section/card, `macros.html` for icons and route markers) |
 | `static/css/theme.css` | Design tokens: colours, type, spacing, radius, light + dark (see `DESIGN.md`) |
 | `static/css/app.css` | Components and layout, using only the tokens from `theme.css` |
 | `static/img/` | Logo (`logo.svg`, `logo-dark.svg`), favicons (`favicon.svg`, 32 px PNG, 180 px apple-touch-icon) and the 1200 x 630 link preview `og-image.png` |

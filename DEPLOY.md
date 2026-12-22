@@ -44,7 +44,7 @@ Your URL is shown at the top of the service page, like `https://careerpilotai-xx
 
 **"Live jobs are unavailable right now".** The jobs come from the Remotive API (`https://remotive.com/api/remote-jobs`). If it is down or takes longer than 4 seconds, the rest of the page still works and the next upload tries again. The Remotive feed is downloaded once and cached for 6 hours for all careers (at most 4 calls a day, as Remotive's terms advise), so new jobs can take up to 6 hours to appear. Remotive's listings are also delayed by 24 hours.
 
-**Many jobs are marked "Related".** Remotive's free API returns the same ~10 jobs for every search, so for most careers few titles match the career's `job_keywords`.
+**"No ... jobs in the Remotive feed right now".** This is normal. Remotive's free API returns the same ~10 jobs for every search, so for most careers no title matches the career's `job_keywords`. Only matching jobs are shown.
 
 ## Updating the app
 
