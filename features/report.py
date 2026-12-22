@@ -1,5 +1,5 @@
 """
-"Download report (PDF)": a clean one-to-two page PDF of the results, made with fpdf2.
+"Download PDF": the report as a short PDF, made with fpdf2. Same order and wording as the page.
 
 build_report_pdf(report) takes a dict with the same pieces the page shows
 (see report_data in app.py) and returns the PDF as bytes.
@@ -13,22 +13,23 @@ import os
 from fpdf import FPDF, FontFace
 from fpdf.enums import XPos, YPos
 
-from features.careers import display_name
 from features.skills import display_skill
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_PATH = os.path.join(PROJECT_DIR, "static", "img", "logo-512.png")
 
-# Colours (RGB), the same as the light theme in static/css/app.css
-INDIGO = (79, 70, 229)
-TEXT = (24, 24, 27)
-MUTED = (82, 82, 91)
-SUBTLE = (113, 113, 122)
-BORDER = (228, 228, 231)
-TRACK = (228, 228, 231)
-GREEN = (21, 128, 61)
-AMBER = (180, 83, 9)
-RED = (185, 28, 28)
+# Colours (RGB), the light theme in static/css/theme.css
+INK = (23, 32, 26)
+MUTED = (75, 85, 78)
+RULE = (217, 220, 218)      # hairlines and bar tracks
+FIELD = (207, 226, 197)     # the route band
+ROUTE = (156, 15, 90)       # solid line and proven markers
+GAP = (27, 74, 138)         # dashed line and missing markers
+GREEN = (45, 106, 62)       # better / worse in the comparison
+RED = (176, 40, 31)
+
+ROUTE_ROW = 5.8             # mm per stop
+MAX_NOTES = 20              # a very long resume can have hundreds; the page shows them all
 
 REPLACEMENTS = {"“": '"', "”": '"', "‘": "'", "’": "'", "…": "...", "→": "->",
                 "•": "-", "–": "-", "—": "-", "−": "-", "✓": "v", " ": " "}
@@ -39,16 +40,11 @@ def latin1(text):
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
-def level_color(ratio):
-    # Same rule as the page: >= 90% green, 60-89% amber, < 60% red
-    return GREEN if ratio >= 0.9 else AMBER if ratio >= 0.6 else RED
-
-
 class ReportPDF(FPDF):
     def footer(self):
         self.set_y(-12)
         self.set_font("Helvetica", size=8)
-        self.set_text_color(*SUBTLE)
+        self.set_text_color(*MUTED)
         self.cell(0, 5, latin1(f"CareerPilot AI  ·  Career data: ResumeAtlas (MIT)  ·  Page {self.page_no()}"), align="C")
 
     # --- small building blocks -------------------------------------------------------
@@ -60,204 +56,236 @@ class ReportPDF(FPDF):
         # Room for the heading AND the start of its section, so a heading never ends a page alone
         self.ensure_space(16 + keep_with)
         self.ln(4)
-        self.set_font("Helvetica", "B", 12)
-        self.set_text_color(*INDIGO)
-        self.cell(0, 7, latin1(text), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        self.set_draw_color(*BORDER)
-        self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
-        self.ln(2.5)
+        self.paragraph(text, size=13, color=INK, style="B", line=6)
+        self.ln(1)
 
-    def paragraph(self, text, size=9.5, color=MUTED, style=""):
+    def rule(self):
+        self.set_draw_color(*RULE)
+        self.set_line_width(0.2)
+        self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
+        self.ln(1.2)
+
+    def paragraph(self, text, size=9.5, color=MUTED, style="", line=4.8):
         self.set_font("Helvetica", style, size)
         self.set_text_color(*color)
-        self.multi_cell(0, 5, latin1(text), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.multi_cell(0, line, latin1(text), align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    def bar_row(self, label, value_text, ratio, color, label_width=62):
+    def bar_row(self, label, value_text, ratio, label_width=62):
         """One labelled progress bar, like the bars on the page."""
         self.ensure_space(8)
         y = self.get_y()
         self.set_font("Helvetica", size=9.5)
-        self.set_text_color(*TEXT)
-        self.cell(label_width, 6, latin1(label))
+        self.set_text_color(*INK)
+        self.cell(label_width, 5.4, latin1(label))
         bar_x, bar_w = self.l_margin + label_width, self.w - self.l_margin - self.r_margin - label_width - 22
-        self.set_fill_color(*TRACK)
-        self.rect(bar_x, y + 2, bar_w, 2.2, style="F")
-        self.set_fill_color(*color)
-        self.rect(bar_x, y + 2, max(0.6, bar_w * max(0.0, min(ratio, 1.0))), 2.2, style="F")
+        self.set_fill_color(*RULE)
+        self.rect(bar_x, y + 1.7, bar_w, 2, style="F")
+        if ratio > 0:       # a zero-width rectangle still prints a hairline
+            self.set_fill_color(*INK)
+            self.rect(bar_x, y + 1.7, bar_w * min(ratio, 1.0), 2, style="F")
         self.set_xy(bar_x + bar_w, y)
-        self.set_text_color(*MUTED)
-        self.cell(22, 6, latin1(value_text), align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.cell(22, 5.4, latin1(value_text), align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    def labelled_list(self, label, items):
-        self.set_font("Helvetica", "B", 9.5)
-        self.set_text_color(*TEXT)
-        self.cell(32, 5.5, latin1(label))
-        self.set_font("Helvetica", size=9.5)
-        self.set_text_color(*MUTED)
-        self.multi_cell(0, 5.5, latin1(", ".join(items) if items else "-"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-    def mark(self, done):
-        """A small filled (done) or empty (to do) circle in front of a roadmap step."""
-        x, y = self.get_x(), self.get_y()
-        if done:
-            self.set_fill_color(*GREEN)
-            self.ellipse(x + 1, y + 1.4, 2.6, 2.6, style="F")
+    def marker(self, kind, x, y):
+        """The page's marker for a stop, centred on (x, y): the SHAPE says what it is, not only the colour."""
+        color = {"proven": ROUTE, "missing": GAP}.get(kind, INK)
+        self.set_draw_color(*color)
+        self.set_line_width(0.45)
+        triangle = [(x, y - 1.9), (x + 2, y + 1.5), (x - 2, y + 1.5)]
+        self.set_fill_color(*(color if kind in ("proven", "start") else FIELD))
+        if kind in ("proven", "coursework", "claimed", "typed"):
+            self.polygon(triangle, style="DF")
         else:
-            self.set_draw_color(*SUBTLE)
-            self.ellipse(x + 1, y + 1.4, 2.6, 2.6, style="D")
-        self.set_x(x + 6)
+            self.ellipse(x - 1.8, y - 1.8, 3.6, 3.6, style="DF")
+        if kind in ("coursework", "end"):
+            self.set_fill_color(*color)
+            self.ellipse(x - 0.6, y - 0.3 if kind == "coursework" else y - 0.6, 1.2, 1.2, style="F")
+        if kind == "missing":
+            self.line(x - 0.8, y - 0.8, x + 0.8, y + 0.8)
+            self.line(x - 0.8, y + 0.8, x + 0.8, y - 0.8)
+
+    def route(self, points):
+        """The phone version of the route: one row per stop, solid line = found, dashed = missing."""
+        top, x = self.get_y(), self.l_margin + 6
+        self.set_fill_color(*FIELD)
+        self.rect(0, top, self.w, ROUTE_ROW * len(points) + 5, style="F")
+        centres = [top + 2.5 + ROUTE_ROW * (i + 0.5) for i in range(len(points))]
+        for i, point in enumerate(points[1:], 1):
+            self.set_draw_color(*(GAP if point["dashed"] else ROUTE))
+            self.set_line_width(0.9)
+            if point["dashed"]:
+                self.set_dash_pattern(dash=1.3, gap=0.9)
+            self.line(x, centres[i - 1], x, centres[i])
+            self.set_dash_pattern()
+        for point, y in zip(points, centres):
+            self.marker(point["kind"], x, y)
+            self.set_xy(x + 6, y - ROUTE_ROW / 2)
+            self.set_font("Helvetica", "B", 9.5)
+            self.set_text_color(*INK)
+            self.cell(118, ROUTE_ROW, latin1(point["name"]))
+            self.set_font("Helvetica", size=9)
+            self.cell(0, ROUTE_ROW, latin1(point["state"]), align="R")
+        self.set_xy(self.l_margin, top + ROUTE_ROW * len(points) + 5)
 
 
 def build_report_pdf(report):
     pdf = ReportPDF(format="A4")
-    pdf.set_margins(18, 16, 18)
+    pdf.set_margins(18, 14, 18)
     pdf.set_auto_page_break(True, margin=16)
     pdf.set_title("CareerPilot AI report")
     pdf.set_author("CareerPilot AI")
     pdf.add_page()
-
-    # Header: logo, title, what was analyzed
-    if os.path.exists(LOGO_PATH):
-        pdf.image(LOGO_PATH, x=18, y=15, w=11)
-    pdf.set_xy(32, 15)
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.set_text_color(*TEXT)
-    pdf.cell(0, 6.5, "CareerPilot AI report", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.set_x(32)
-    pdf.set_font("Helvetica", size=9)
-    pdf.set_text_color(*SUBTLE)
-    today = datetime.date.today().strftime("%d %B %Y")
-    pdf.cell(0, 5, latin1(f"{report['source_label']}  ·  {today}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.ln(4)
-
-    # Career matches
-    careers = report["top_careers"]
-    best = careers[0]
-    pdf.heading("Career matches")
-    insights = report.get("insights")
-    if report.get("not_sure"):      # features/confidence.py
-        pdf.paragraph(f"Note: best guess, not a sure match. {best['label']} came first at {best['percent']}%, below the "
-                      "confidence we need to call it. The sections below follow the best guess.", size=9, color=TEXT)
-        pdf.ln(1)
-    elif insights and insights["low_info"]:
-        pdf.paragraph("Note: " + insights["low_info"]["message"], size=9, color=TEXT)
-        pdf.ln(1)
-    pdf.paragraph(f"Recommended career path: {best['label']} ({best['percent']}% confidence, {best['band']} match)", size=10.5, color=TEXT, style="B")
-    pdf.ln(1)
-    for i, career in enumerate(careers):
-        pdf.bar_row(f"{i + 1}. {career['label']}", f"{career['percent']}%", career["percent"] / 100,
-                    INDIGO if i == 0 else (165, 180, 252))
-        because = career.get("matched_because")
-        pdf.paragraph(f"{career['band'].capitalize()} match" + (f". Matched because: {', '.join(because)}" if because else ""),
-                      size=8.5)
-    if report.get("fresher_roles"):
-        pdf.ln(1)
-        pdf.paragraph("Fresher roles that fit you: " + "; ".join(
-            f"{role['label']} (matched because: {', '.join(role['matched_because'])})"
-            for role in report["fresher_roles"]), size=9)
-    if report.get("why_terms"):
-        pdf.ln(1)
-        pdf.paragraph("Why this match - words that pushed it most: "
-                      + ", ".join(display_skill(t) for t in report["why_terms"]), size=9)
-
-    # Resume score (uploaded resumes only)
-    score = report.get("resume_score")
-    if score:
-        verdict = "Strong" if score["total"] >= 75 else "Needs work" if score["total"] >= 50 else "Weak"
-        pdf.heading("Resume score")
-        pdf.paragraph(f"{score['total']} / 100  ({verdict})", size=13, color=level_color(score["total"] / 100), style="B")
-        pdf.ln(1)
-        for c in score["categories"]:
-            pdf.bar_row(c["label"], f"{c['score']} / {c['max']}", c["score"] / c["max"], level_color(c["score"] / c["max"]))
-        pdf.ln(2)
-        pdf.paragraph("Tips to improve", size=10, color=TEXT, style="B")
-        for i, tip in enumerate(score["tips"], 1):
-            pdf.ensure_space(10)
-            pdf.paragraph(f"{i}.  {tip}", size=9.5)
-            pdf.ln(0.5)
-
-    # Skill gap
-    gap = report.get("skill_gap")
-    if gap and gap["total"]:
-        pdf.heading(f"Skill gap for {display_name(gap['career'])}  ({len(gap['have'])} / {gap['total']} key skills)")
-        tags = insights["evidence"] if insights else {}
-        if insights:
-            ready = insights["readiness"]
-            pdf.paragraph(f"Readiness: {ready['level']}  ({ready['proven']} of {ready['total']} key skills proven)",
-                          size=10.5, color=TEXT, style="B")
-            if ready["next_step"]:
-                pdf.paragraph("Next step: " + ready["next_step"], size=9.5)
-            pdf.ln(1)
-        pdf.labelled_list("You have:", [display_skill(s) + (f" ({tags.get(s, 'claimed')})" if tags else "")
-                                        for s in gap["have"]])
-        pdf.labelled_list("To learn next:", [display_skill(s) for s in gap["missing"]])
-
-    # Job description match (only when the user checked one on the page)
-    jd = report.get("jd_match")
-    if jd:
-        pdf.heading("Job description match")
-        if jd["skills_percent"] is None:
-            pdf.paragraph(f"The job description names no skill we know, so there is no skill match. "
-                          f"Its words overlap {jd['words_percent']}% with yours.", size=9.5)
-        else:
-            pdf.bar_row("Match", f"{jd['percent']}%", jd["percent"] / 100, INDIGO)
-            pdf.paragraph(f"Half word overlap ({jd['words_percent']}%), half skills found "
-                          f"({jd['skills_in_resume']} of {jd['skills_total']}, {jd['skills_percent']}%).", size=9)
-        if jd["gaps"]:
-            pdf.ln(1)
-            pdf.paragraph("Skills to work on, in the order the ad names them", size=10, color=TEXT, style="B")
-            pdf.paragraph(", ".join(jd["gaps"]), size=9.5)
-        if jd["unproven"]:
-            pdf.paragraph(f"Not yet proven in a project: {', '.join(jd['unproven'])} (add a project to prove them)", size=9.5)
-        for pick in jd["suggestions"]:
-            pdf.ensure_space(12)
-            pdf.paragraph(f"If this work used {pick['label']}, name it here: \"{pick['line']}\"", size=9.5)
-
-    # Compare with another version (only when the user compared one on the page)
-    if report.get("compare"):
+    # Same order as the page (templates/partials/results.html)
+    header_section(pdf, report)
+    pdf.route(report["route"]["points"])
+    closing_section(pdf, report)
+    careers_section(pdf, report)
+    if report["insights"]:                  # typed skills have no resume lines and no score
+        notes_section(pdf, report["notes"])
+        score_section(pdf, report["resume_score"], report["score_tips"])
+    if report["jd_match"]:                  # only when the user checked a job ad on the page
+        jd_section(pdf, report["jd_match"])
+    if report["compare"]:                   # only when the user compared a version on the page
         compare_section(pdf, report["compare"])
-
-    # Roadmap
-    roadmap = report.get("roadmap")
-    if roadmap:
-        pdf.heading(f"Roadmap to {display_name(roadmap['career'])}  ({roadmap['done']} / {roadmap['total']} steps done)", keep_with=22)
-        for stage in roadmap["stages"]:
-            pdf.ensure_space(22)
-            pdf.paragraph(stage["name"], size=10, color=TEXT, style="B")
-            for step in stage["steps"]:
-                pdf.mark(step["done"])
-                pdf.set_font("Helvetica", size=9.5)
-                pdf.set_text_color(*(SUBTLE if step["done"] else TEXT))
-                pdf.multi_cell(0, 5, latin1(step["step"]), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-            pdf.ln(1)
-
-    # Courses
-    courses = report.get("courses")
-    if courses:
-        pdf.heading("Free resources for your missing skills", keep_with=7 + 5 * len(courses[0]["resources"]))
-        for item in courses:
-            pdf.ensure_space(7 + 5 * len(item["resources"]))   # keep a skill and its links together
-            pdf.paragraph(display_skill(item["skill"]), size=9.5, color=TEXT, style="B")
-            for resource in item["resources"]:
-                pdf.set_font("Helvetica", "U", 9)
-                pdf.set_text_color(*INDIGO)
-                pdf.cell(0, 5, latin1(resource["title"]), link=resource["url"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-            pdf.ln(0.5)
-
-    # Interview practice for the top career, then for the first fresher role (if any)
-    if report.get("interview"):
-        interview_section(pdf, display_name(report["top_careers"][0]["career"]), report["interview"])
-    if report.get("fresher_interview"):
+    if report["interview"]:
+        interview_section(pdf, report["top_careers"][0]["label"], report["interview"])
+    if report["fresher_interview"]:
         interview_section(pdf, report["fresher_roles"][0]["label"], report["fresher_interview"])
-
     return bytes(pdf.output())
 
 
+def header_section(pdf, report):
+    if os.path.exists(LOGO_PATH):
+        pdf.image(LOGO_PATH, x=18, y=13.5, w=6)
+    pdf.set_xy(26, 14)
+    today = datetime.date.today().strftime("%d %B %Y")
+    pdf.set_font("Helvetica", size=9)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(0, 5, latin1(f"CareerPilot AI report  ·  {today}"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(3)
+    pdf.paragraph(f"Your route to {report['top_careers'][0]['label']}", size=20, color=INK, style="B", line=8.5)
+    pdf.paragraph(report["match_line"], size=11, color=INK, line=6)
+    pdf.paragraph(report["source_label"], size=9)
+    pdf.ln(3)
+
+
+def closing_section(pdf, report):
+    """What closes the gap: a row per missing skill, then readiness and the other skills found."""
+    closing, insights = report["closing"], report["insights"]
+    pdf.heading("What closes the gap" if closing["learn"] else "Every key skill is in place")
+    for item in closing["learn"]:
+        pdf.ensure_space(12 + 4.8 * len(item["resources"]))     # keep a skill, its step and its links together
+        pdf.rule()
+        pdf.paragraph(display_skill(item["skill"]), size=10, color=INK, style="B")
+        if item["step"]:
+            pdf.paragraph(f"{item['step']}.")
+        for resource in item["resources"]:
+            pdf.set_font("Helvetica", "U", 9)
+            pdf.set_text_color(*INK)
+            pdf.cell(0, 4.8, latin1(resource["title"]), link=resource["url"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(1)
+    blocks = [("Before you apply", f"{closing['last']}." if closing["last"] else "")]
+    if insights:
+        ready = insights["readiness"]
+        unproven = ", ".join(p["name"] for p in report["route"]["points"] if p["kind"] in ("coursework", "claimed"))
+        blocks += [("Readiness", ready["facts"]), ("Next step", ready["next_step"]),
+                   ("In your resume, not proven yet", unproven and not ready["next_step"] and
+                    f"{unproven}. If a project or job used one of these, name it on that line."),
+                   ("Other skills found", ", ".join(display_skill(s) for s in report["other_skills"]))]
+    for title, text in blocks:
+        if text:
+            pdf.ensure_space(14)
+            pdf.rule()
+            pdf.paragraph(title, size=10, color=INK, style="B")
+            pdf.paragraph(text)
+            pdf.ln(1)
+
+
+def careers_section(pdf, report):
+    insights, best = report["insights"], report["top_careers"][0]
+    pdf.heading("Top 3 careers", keep_with=36)
+    if report["not_sure"]:      # features/confidence.py
+        pdf.paragraph(f"Best guess, not a sure match. {best['label']} came first at {best['percent']}%, below the "
+                      "confidence we need to call it. The rest of this report follows the best guess.")
+        pdf.ln(1)
+    elif insights and insights["low_info"]:
+        pdf.paragraph(insights["low_info"]["message"])
+        pdf.ln(1)
+    pdf.set_font("Helvetica", size=9.5)
+    pdf.set_draw_color(*RULE)
+    pdf.set_line_width(0.2)
+    pdf.set_fill_color(255, 255, 255)
+    with pdf.table(col_widths=(38, 12, 20, 30), text_align="LEFT", borders_layout="HORIZONTAL_LINES", line_height=4.8,
+                   padding=(1.3, 1, 1.3, 0), headings_style=FontFace(emphasis="", color=MUTED)) as table:
+        table.row(["Career", "Match", "Status", "Matched on"])
+        for item in report["top_careers"]:
+            cells = table.row()
+            cells.cell(latin1(item["label"]), style=FontFace(emphasis="BOLD", color=INK))
+            cells.cell(f"{item['percent']}%", style=FontFace(emphasis="BOLD", color=INK))
+            cells.cell(f"{item['band'].capitalize()} match", style=FontFace(color=INK))
+            cells.cell(latin1(", ".join(item["matched_because"]) or "None of its key skills yet"), style=FontFace(color=MUTED))
+    pdf.ln(1.5)
+    if report["why_terms"]:
+        words = ", ".join(display_skill(term) for term in report["why_terms"])
+        pdf.paragraph(f"Words that pushed {best['label']} the most: {words}.", size=9)
+    for role in report["fresher_roles"]:
+        pdf.paragraph(f"Fresher role that fits you: {role['label']}. Matched on {', '.join(role['matched_because'])}.", size=9)
+
+
+def notes_section(pdf, notes):
+    pdf.heading("Notes on your resume")
+    if not notes:
+        pdf.paragraph("No line needed a note. Lines under Projects or Experience give us the most to work with.")
+    for note in notes[:MAX_NOTES]:
+        pdf.ensure_space(12 + 4.6 * len(note["notes"]))
+        pdf.rule()
+        pdf.paragraph(note["line"], color=INK)
+        for item in note["notes"]:
+            pdf.paragraph(item["text"], size=9, color=ROUTE if item["kind"] == "proven" else GAP, line=4.6)
+        pdf.ln(0.6)
+    if len(notes) > MAX_NOTES:
+        pdf.paragraph(f"{len(notes) - MAX_NOTES} more notes are on the page.")
+
+
+def score_section(pdf, score, tips):
+    pdf.heading("Resume score", keep_with=40)
+    pdf.paragraph(f"{score['total']} out of 100", size=16, color=INK, style="B", line=8)
+    for check in score["categories"]:
+        pdf.bar_row(check["label"], f"{check['score']} / {check['max']}", check["score"] / check["max"])
+    pdf.ln(1.5)
+    pdf.ensure_space(14)
+    pdf.paragraph("Fix first", size=10, color=INK, style="B")
+    for tip in tips:
+        pdf.ensure_space(10)
+        pdf.paragraph(tip)
+        pdf.ln(0.6)
+
+
+def jd_section(pdf, jd):
+    pdf.heading("Match a job ad")
+    if jd["skills_percent"] is None:
+        pdf.paragraph(f"The job description names no skill we know, so there is no skill match. "
+                      f"Its words overlap {jd['words_percent']}% with yours.")
+    else:
+        pdf.bar_row("Match", f"{jd['percent']}%", jd["percent"] / 100)
+        pdf.paragraph(f"Half word overlap ({jd['words_percent']}%), half skills found "
+                      f"({jd['skills_in_resume']} of {jd['skills_total']}, {jd['skills_percent']}%).", size=9)
+    if jd["gaps"]:
+        pdf.ln(1)
+        pdf.paragraph("Skills to work on, in the order the ad names them", size=10, color=INK, style="B")
+        pdf.paragraph(", ".join(jd["gaps"]))
+    if jd["unproven"]:
+        pdf.paragraph(f"Not yet proven in a project: {', '.join(jd['unproven'])} (add a project to prove them)")
+    for pick in jd["suggestions"]:
+        pdf.ensure_space(12)
+        pdf.paragraph(f"If this work used {pick['label']}, name it here: \"{pick['line']}\"")
+
+
 def interview_section(pdf, career_label, questions):
-    pdf.heading(f"Interview practice for {career_label}", keep_with=20)
+    pdf.heading(f"Practice interviews: {career_label}", keep_with=20)
     for item in questions:
         pdf.ensure_space(18)   # keep a question with its skill and tip
-        pdf.paragraph(item["question"], size=9.5, color=TEXT, style="B")
+        pdf.paragraph(item["question"], size=9.5, color=INK, style="B")
         pdf.paragraph(f"Skill: {display_skill(item['skill'])}. Tip: {item['tip']}", size=9)
         pdf.ln(1)
 
@@ -267,30 +295,30 @@ CHANGE_COLOR = {"better": GREEN, "worse": RED}   # the page's rule: colour next 
 
 def compare_section(pdf, result):
     """Before / after / change rows, like the table on the page."""
-    pdf.heading("Compare with another version", keep_with=30)
+    pdf.heading("Compare versions", keep_with=30)
     pdf.paragraph(f"Compared with: {result['after_name']}. Every row is measured against {result['career']}.", size=9)
-    pdf.paragraph(result["finding"], size=10, color=TEXT, style="B")
+    pdf.paragraph(result["finding"], size=10, color=INK, style="B")
     if result["note"]:
         pdf.paragraph(result["note"], size=9)
     if result["unchanged"]:
         return
     pdf.ln(2)
     pdf.set_font("Helvetica", size=9)
-    pdf.set_draw_color(*BORDER)
+    pdf.set_draw_color(*RULE)
     pdf.set_fill_color(255, 255, 255)   # the table would otherwise reuse the last bar's fill colour
     with pdf.table(col_widths=(32, 28, 28, 12), text_align=("LEFT", "LEFT", "LEFT", "RIGHT"),
                    borders_layout="HORIZONTAL_LINES", line_height=4.6, padding=(1.2, 1, 1.2, 0),
-                   headings_style=FontFace(emphasis="", color=SUBTLE)) as table:
+                   headings_style=FontFace(emphasis="", color=MUTED)) as table:
         table.row(["", "Before", "After", "Change"])
         for section in result["sections"]:
             heading = table.row()
-            heading.cell(latin1(section["title"]), colspan=4, style=FontFace(emphasis="BOLD", color=TEXT))
+            heading.cell(latin1(section["title"]), colspan=4, style=FontFace(emphasis="BOLD", color=INK))
             for item in section["rows"]:
                 cells = table.row()
-                cells.cell(latin1(item["label"]), style=FontFace(color=TEXT))
+                cells.cell(latin1(item["label"]), style=FontFace(color=INK))
                 cells.cell(latin1(item["before"]), style=FontFace(color=MUTED))
                 cells.cell(latin1(item["after"]), style=FontFace(color=MUTED))
                 if item["changed"]:
-                    cells.cell(latin1(item["change"]), style=FontFace(color=CHANGE_COLOR.get(item["direction"], TEXT)))
+                    cells.cell(latin1(item["change"]), style=FontFace(color=CHANGE_COLOR.get(item["direction"], INK)))
                 else:
-                    cells.cell("Same", style=FontFace(color=SUBTLE))
+                    cells.cell("Same", style=FontFace(color=MUTED))
