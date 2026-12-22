@@ -74,21 +74,17 @@ def test_only_matching_titles_when_enough_match(monkeypatch):
     result = jobs.fetch_job_listings("Data Science")
     assert [j["title"] for j in result] == ["Senior Data Scientist", "Data Analyst (SQL)",
                                             "Machine Learning Engineer", "Analytics Lead"]
-    assert not any(j["related"] for j in result)
 
 
-def test_few_matches_are_filled_with_related_jobs(monkeypatch):
+def test_few_matches_are_not_filled_with_unrelated_jobs(monkeypatch):
     use_feed(monkeypatch)
     result = jobs.fetch_job_listings("Digital Media")        # only "Freelance Copywriter" matches
-    assert len(result) == 5
-    assert result[0]["title"] == "Freelance Copywriter" and result[0]["related"] is False
-    assert all(j["related"] for j in result[1:])            # the rest are labelled "Related"
+    assert [j["title"] for j in result] == ["Freelance Copywriter"]
 
 
-def test_no_matches_gives_only_related_jobs(monkeypatch):
+def test_no_matches_gives_an_empty_list(monkeypatch):
     use_feed(monkeypatch)
-    result = jobs.fetch_job_listings("Aviation")
-    assert len(result) == 5 and all(j["related"] for j in result)
+    assert jobs.fetch_job_listings("Aviation") == []
 
 
 def test_keywords_match_whole_words_only(monkeypatch):
@@ -104,10 +100,9 @@ def test_limit_is_respected(monkeypatch):
     assert len(jobs.fetch_job_listings("Data Science", limit=2)) == 2
 
 
-def test_unknown_career_gets_related_jobs(monkeypatch):
+def test_unknown_career_gets_no_jobs(monkeypatch):
     use_feed(monkeypatch)
-    result = jobs.fetch_job_listings("Astronaut")
-    assert result and all(j["related"] for j in result)
+    assert jobs.fetch_job_listings("Astronaut") == []
 
 
 # --- API success / failure -----------------------------------------------------
