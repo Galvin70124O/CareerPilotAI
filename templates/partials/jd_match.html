@@ -1,16 +1,10 @@
-{% from "partials/macros.html" import icon %}
+{% from "partials/macros.html" import icon, tool_summary %}
 {# Job description match: paste a job ad, POST /api/jd-match (features/jd_match.py), result built in
    static/js/app.js with textContent. Uses the analyzed text from the report form; nothing is stored. #}
 {% set noun = "resume" if source == "resume" else "skills" %}
-<article class="card fade-in" data-card="jd" id="cp-jd" aria-labelledby="jd-title">
-  <header class="card-header">
-    <div>
-      <h2 class="card-title" id="jd-title">Match a job description</h2>
-      <p class="card-subtitle">Paste a job ad to see how well your {{ noun }} fits it. Nothing is saved.</p>
-    </div>
-  </header>
-
-  <div class="jd-layout">
+<details class="tool" data-card="jd" id="cp-jd">
+  {{ tool_summary("Match a job ad", "Paste one to see how well your " ~ noun ~ (" fits it" if source == "resume" else " fit it")) }}
+  <div class="tool-body jd-layout">
     <form class="jd-form" id="cp-jd-form" data-max="{{ jd_max }}" novalidate>
       <label class="field-label" for="jd-text">Job description</label>
       <textarea class="textarea jd-textarea" id="jd-text" name="jd" rows="8" spellcheck="false"
@@ -18,7 +12,7 @@
                 placeholder="Paste the job title, responsibilities and requirements"></textarea>
       <div class="field-actions">
         <span class="jd-count" id="jd-count">0 / {{ "{:,}".format(jd_max) }} characters</span>
-        <button type="submit" class="btn btn-primary" id="cp-jd-button">
+        <button type="submit" class="btn btn-secondary" id="cp-jd-button">
           {{ icon("loader", 16, class="spinner") }}
           <span data-button-label>Check match</span>
         </button>
@@ -38,7 +32,7 @@
 
     <div class="jd-result" id="cp-jd-result" aria-live="polite">
       <p class="jd-empty" data-jd-empty>Your match, the skills this job asks for that your {{ noun }} doesn't show
-        yet{% if source == "resume" %}, and lines in your resume to strengthen{% endif %} will appear here.</p>
+        yet{% if source == "resume" %}, and lines in your resume to strengthen{% endif %} will appear here. Nothing is saved.</p>
     </div>
   </div>
-</article>
+</details>

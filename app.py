@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from flask import Flask, Response, jsonify, request, render_template
 import joblib
 import logging
@@ -11,19 +13,21 @@ from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 from features import rate_limit
-from features.careers import display_name
+from features.careers import display_name, is_career_name
 from features.confidence import is_not_sure
 from features.compare import compare_versions, snapshot
 from features.courses import recommend_courses
 from features.ranking import PROFILES, fresher_roles, rank_careers
-from features.readiness import RULE, resume_insights
+from features.readiness import RULE, match_line, resume_insights
 from features.report import build_report_pdf
 from features.resume_check import NOT_A_RESUME, looks_like_resume
 from features.jobs import fetch_job_listings
 from features.interview import interview_questions
+from features.notes import resume_notes
 from features.jd_match import MAX_JD_LENGTH, match_job
-from features.resume_score import score_resume
+from features.resume_score import MISSING_SKILLS_TIP, score_resume
 from features.roadmap import build_roadmap
+from features.route import build_route, closing_steps
 from features.simulator import simulate
 from features.skills import CAREER_SKILLS, analyze_skill_gap, display_skill, extract_skills_from_text
 
@@ -50,7 +54,7 @@ class ResumeTooLong(Exception):
     """An upload over the page or character limit."""
 # "Try with a sample resume" analyzes this built-in, fictional resume
 SAMPLE_RESUME_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_resume.txt")
-SAMPLE_RESUME_NAME = "Sample resume (Alex Morgan)"
+SAMPLE_RESUME_NAME = "Sample resume: Alex Morgan"
 
 # -----------------------------
 # FLASK SETUP
@@ -196,6 +200,17 @@ def predict_top_careers(input_text, top_n=3):
     # The classifier's top 3 with bands and matched skills, see features/ranking.py
     return rank_careers(model, input_text, top_n)
 
+
+def sample_resume_text():
+    with open(SAMPLE_RESUME_PATH, encoding="utf-8") as f:
+        return f.read()
+
+
+@lru_cache(maxsize=1)
+def sample_route():
+    """The built-in sample resume's route, drawn on the home page."""
+    return analyze(sample_resume_text(), True)["route"]
+
 # -----------------------------
 # ROUTES
 # -----------------------------
@@ -204,19 +219,9 @@ def home():
     input_text = ""      # what the user typed (shown again in the text box)
     uploaded_name = ""   # file name of the uploaded resume, shown in the results bar
     found_skills = ""    # skills found in the uploaded resume
-    top_careers = []     # [{"career": ..., "percent": ...}, ...]
-    fresher = []         # "Fresher roles that fit you" (new careers, features/ranking.py)
-    insights = None      # evidence tags, readiness, low-info warning (uploaded resumes only)
-    not_sure = False     # uploaded resume whose top match is below the confidence threshold (features/confidence.py)
+    report = {}          # everything the report shows (analyze)
     job_results = []     # live jobs; None means the jobs API failed
-    skill_gap = None     # result of analyze_skill_gap for the top career
-    resume_score = None  # result of score_resume (only for uploaded resumes)
-    roadmap = None       # result of build_roadmap for the top career
-    why_terms = []       # words in the text that pushed the top career the most
-    courses = []         # free resources for each missing skill
     simulator_data = None  # what the What-If Simulator needs to send back to /api/simulate
-    interview = []       # interview practice questions for the top career
-    fresher_interview = []  # ... and for the first "Fresher role that fits you", if there is one
     error = ""
     source = ""          # "resume" or "text", so the page can say what we predicted from
 
@@ -233,8 +238,7 @@ def home():
 
         # 0) "Try with a sample resume": analyze the built-in sample like an uploaded resume
         elif request.form.get("sample") == "1":
-            with open(SAMPLE_RESUME_PATH, encoding="utf-8") as f:
-                text_to_predict = f.read()
+            text_to_predict = sample_resume_text()
             found_skills = extract_skills_from_text(text_to_predict)
             source = "resume"
             uploaded_name = SAMPLE_RESUME_NAME
@@ -261,42 +265,23 @@ def home():
             error = "Please upload a resume or type some skills first."
 
         if text_to_predict:
-            top_careers = predict_top_careers(text_to_predict)
-            not_sure = is_not_sure(top_careers, source == "resume")
-            fresher = fresher_roles(text_to_predict, top_careers)
-            skill_gap = analyze_skill_gap(top_careers[0]["career"], text_to_predict)
-            why_terms = top_careers[0]["why_terms"]
-            roadmap = build_roadmap(top_careers[0]["career"], text_to_predict)
-            courses = recommend_courses(skill_gap["missing"])
-            interview = interview_questions(top_careers[0]["career"])
-            fresher_interview = interview_questions(fresher[0]["career"]) if fresher else []
-            simulator_data = {"text": text_to_predict, "career": top_careers[0]["career"],
-                              "is_resume": source == "resume"}
-            job_results = fetch_job_listings(top_careers[0]["career"])
-            if source == "resume":
-                # The score needs the RAW resume (line breaks, bullets, emails), not cleaned text
-                resume_score = score_resume(text_to_predict, top_careers[0]["career"])
-                insights = resume_insights(text_to_predict, top_careers, skill_gap)
+            report = analyze(text_to_predict, source == "resume")
+            career = report["top_careers"][0]["career"]
+            simulator_data = {"text": text_to_predict, "career": career, "is_resume": source == "resume"}
+            job_results = fetch_job_listings(career)
+
+    if model is not None and not report:
+        report = {"route": sample_route()}      # the home page draws the sample resume's route
 
     return render_template(
         "index.html",
+        **report,
         input_text=input_text,
         found_skills=found_skills,
-        top_careers=top_careers,
-        fresher_roles=fresher,
-        insights=insights,
-        not_sure=not_sure,
         readiness_rule=RULE,
         job_results=job_results,
         jobs_unavailable=job_results is None,
-        skill_gap=skill_gap,
-        resume_score=resume_score,
-        roadmap=roadmap,
-        why_terms=why_terms,
-        courses=courses,
         simulator_data=simulator_data,
-        interview=interview,
-        fresher_interview=fresher_interview,
         error=error,
         source=source,
         uploaded_name=uploaded_name
@@ -328,35 +313,56 @@ def comparison(text, top_before, new_text):
                             snapshot(model, new_text, predict_top_careers(new_text), career))
 
 
-def report_data(text, is_resume, source_label, jd="", compare=None):
-    """Everything the PDF report shows, computed with the same functions as the page.
-    compare: {"text", "name"} of a second version the user compared on the page, or None."""
+def analyze(text, is_resume):
+    """Everything the report shows. The page and the PDF both use it, so they always agree."""
     top_careers = predict_top_careers(text)
-    career = top_careers[0]["career"]
+    top = top_careers[0]
+    career = top["career"]
     skill_gap = analyze_skill_gap(career, text)
+    roadmap = build_roadmap(career, text)
     fresher = fresher_roles(text, top_careers)
+    # Evidence, score and notes need a resume: its RAW text (line breaks, bullets, emails), not cleaned text
+    insights = resume_insights(text, top_careers, skill_gap) if is_resume else None
+    score = score_resume(text, career) if is_resume else None
+    tags = insights["evidence"] if insights else None
+    found = extract_skills_from_text(text).split(", ") if is_resume else []
     return {
-        "source_label": source_label,
         "top_careers": top_careers,
+        "match_line": match_line(top, skill_gap, insights),
         "not_sure": is_not_sure(top_careers, is_resume),
         "fresher_roles": fresher,
-        "why_terms": top_careers[0]["why_terms"],
-        "resume_score": score_resume(text, career) if is_resume else None,
+        "why_terms": top["why_terms"],
         "skill_gap": skill_gap,
-        "insights": resume_insights(text, top_careers, skill_gap) if is_resume else None,
-        "roadmap": build_roadmap(career, text),
-        "courses": recommend_courses(skill_gap["missing"]),
+        "insights": insights,
+        "route": build_route(skill_gap, tags, top["label"]),
+        "closing": closing_steps(skill_gap, roadmap, recommend_courses(skill_gap["missing"])),
+        # A skill that is also a career's name ("Data Science") would read as a career here
+        "other_skills": [s for s in found if s and s not in skill_gap["have"] and not is_career_name(s, PROFILES)],
+        "notes": resume_notes(model.named_steps["tfidf"], text, skill_gap, tags, roadmap) if is_resume else [],
+        "resume_score": score,
+        # without the tip about missing skills: the route shows those
+        "score_tips": [tip for tip in score["tips"] if not tip.startswith(MISSING_SKILLS_TIP)] if score else [],
         "interview": interview_questions(career),
         "fresher_interview": interview_questions(fresher[0]["career"]) if fresher else [],
+    }
+
+
+def report_data(text, is_resume, source_label, jd="", compare=None):
+    """Everything the PDF report shows: the page's analysis, plus what the user added on the page.
+    compare: {"text", "name"} of a second version the user compared on the page, or None."""
+    report = analyze(text, is_resume)
+    return {
+        **report,
+        "source_label": source_label,
         "jd_match": jd_match(text, jd, is_resume) if jd.strip() else None,
-        "compare": ({**comparison(text, top_careers, compare["text"]), "after_name": compare["name"]}
+        "compare": ({**comparison(text, report["top_careers"], compare["text"]), "after_name": compare["name"]}
                     if compare and is_resume else None),
     }
 
 
 @app.route("/report", methods=["POST"])
 def download_report():
-    """'Download report (PDF)': the results bar posts the analyzed text here."""
+    """'Download PDF': the report's title bar posts the analyzed text here."""
     if too_many_requests():     # building a PDF is the heaviest request, so it shares the /api limit
         return TOO_MANY, 429
     if model is None:
@@ -454,7 +460,7 @@ def api_compare():
     return jsonify({**comparison(text, predict_top_careers(text), new_text), "after_text": after_text})
 
 
-# Everything the page loads: its own files, Google Fonts (Newsreader), data: images. Nothing inline, no eval.
+# Everything the page loads: its own files, Google Fonts (B612), data: images. Nothing inline, no eval.
 CONTENT_SECURITY_POLICY = "; ".join([
     "default-src 'self'",
     "script-src 'self'",

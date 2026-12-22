@@ -1,4 +1,5 @@
 """Notes beside the resume's own lines (features/notes.py)."""
+import io
 
 import app
 from features.evidence import evidence_tags
@@ -71,3 +72,17 @@ def test_very_long_lines_are_cut():
 
 def test_a_resume_with_nothing_to_note_gives_an_empty_list():
     assert notes_for("Hobbies\nChess and running") == []
+
+
+# --- on the page ------------------------------------------------------------------------
+
+def test_html_in_a_resume_is_shown_as_text(monkeypatch):
+    monkeypatch.setattr(app, "fetch_job_listings", lambda title, limit=5: [])
+    text = ("Skills\nPython, SQL\nProjects\n"
+            "- Responsible for <script>alert(1)</script> Python tools & <img src=x onerror=alert(1)> dashboards\n"
+            "</section><script>alert(2)</script>\n- Built {{ 7 * 7 }} SQL reports for every <b>team</b>\n")
+    html = app.app.test_client().post("/", data={"resume_file": (io.BytesIO(text.encode()), "<b>cv</b>.txt")},
+                                      content_type="multipart/form-data").get_data(as_text=True)
+    notes = html.split('data-card="notes"')[1].split("</section>")[0]
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in notes and "{{ 7 * 7 }}" in notes
+    assert "<script>alert" not in html and "<img src=x" not in html and "<b>" not in html

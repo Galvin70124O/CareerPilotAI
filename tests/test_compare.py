@@ -42,7 +42,8 @@ def test_the_finding_names_the_score_and_readiness_change_and_the_career_it_is_m
     result = compare(GOOD, WEAK)
     total = rows_of(result)[("Resume Score", "Total")]
     assert result["finding"] == (f"The new version scores {total['after']} ({total['change']}). "
-                                 'Readiness moves down from "Ready to apply" to "Not ready yet".')
+                                 'Readiness moves down from "3 or more key skills proven" to '
+                                 '"Weak match, or fewer than 3 key skills found".')
     assert result["top_changed"] and "still measured against Data Science" in result["note"]
 
 
@@ -62,7 +63,7 @@ def test_a_much_worse_version_shows_drops_against_the_first_versions_career():
     assert rows[("Resume Score", "Total")]["change"].startswith("−")
     assert rows[("Skill gap for Data Science", "Key skills in your resume")]["change"].startswith("−")
     assert "lost" in rows[("Skill gap for Data Science", "Missing key skills")]["change"]
-    assert rows[("Readiness", "Verdict")]["before"] == "Ready to apply"
+    assert rows[("Readiness", "Verdict")]["before"] == "3 or more key skills proven"
     assert rows[("Readiness", "Verdict")]["change"] == "down"
     # every row is about Data Science (version 1's top career), even if the weak version ranks it lower
     assert ("Career match", "Match with Data Science") in rows
@@ -155,9 +156,9 @@ def test_api_returns_the_new_versions_text_for_the_pdf():
 
 def test_the_pdf_has_the_comparison_only_after_one_was_made():
     text = report_text(compare_text=WEAK, compare_name="v2.txt")
-    assert "Compare with another version" in text and "Compared with: v2.txt" in text
-    assert "Before" in text and "After" in text and "Readiness" in text
-    assert "Compare with another version" not in report_text()
+    assert "Compare versions" in text and "Compared with: v2.txt" in text
+    assert "Before" in text and "After" in text and "Verdict" in text
+    assert "Compare versions" not in report_text()
 
 
 def test_the_pdf_says_no_changes_for_identical_versions():

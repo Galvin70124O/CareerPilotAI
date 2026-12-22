@@ -116,12 +116,12 @@ def pdf_text(data):
 def test_the_pdf_has_the_jd_section_only_when_a_jd_was_checked():
     base = {"text": RESUME, "is_resume": "1", "name": "cv.txt"}
     text = pdf_text({**base, "jd": "Strong SQL and Docker for search queries and reports."})
-    assert "Job description match" in text and "Not yet proven in a project: SQL" in text
-    assert "Job description match" not in pdf_text(base)
+    assert "Match a job ad" in text and "Not yet proven in a project: SQL" in text
+    assert "Match a job ad" not in pdf_text(base)
 
 
 def test_the_pdf_counts_form_line_breaks_as_one_character():
     # browsers send a textarea's line breaks as \r\n: 8,000 characters on the page must still fit
     jd = ("SQL and Docker\n" * 600)[:MAX_JD_LENGTH].replace("\n", "\r\n")
     assert len(jd) > MAX_JD_LENGTH
-    assert "Job description match" in pdf_text({"text": RESUME, "is_resume": "1", "jd": jd})
+    assert "Match a job ad" in pdf_text({"text": RESUME, "is_resume": "1", "jd": jd})

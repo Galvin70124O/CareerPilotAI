@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if top_careers %}{{ top_careers[0].label }} · {% endif %}CareerPilot AI</title>
   {% set site_url = "https://careerpilotai-1.onrender.com" %}
-  {% set description = "Upload your resume to get a career match, an ATS-style resume score, a skill gap analysis and a learning roadmap." %}
+  {% set description = "Upload your resume to see the route to your best career match: the skills you have, the ones you are missing, and free courses to learn them." %}
   <meta name="description" content="{{ description }}">
   <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
   <link rel="icon" href="{{ url_for('static', filename='img/favicon-32.png') }}" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}" sizes="180x180">
-  <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)">
   {# Link previews (Open Graph = Facebook/LinkedIn/WhatsApp/Slack, plus Twitter/X). Image URLs must be absolute. #}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="CareerPilot AI">
@@ -28,11 +28,11 @@
   <meta name="twitter:image" content="{{ site_url }}/static/img/og-image.png">
   {# Sets data-theme before the page paints (no flash); a file, not inline, because the CSP forbids inline scripts #}
   <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
-  {# Newsreader (Google Fonts, OFL) is the display face for headings and figures #}
+  {# B612 (Google Fonts, OFL): drawn for cockpit screens, used for all text #}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&display=swap" rel="stylesheet">
-  {# theme.css holds every colour/size token (paper, ink, one blue accent); app.css uses them #}
+  <link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&display=swap" rel="stylesheet">
+  {# theme.css holds every colour/size token (chart colours, B612, spacing); app.css uses them #}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
@@ -41,7 +41,7 @@
   {% include "partials/topbar.html" %}
 
   <main id="main">
-    {# The full hero only shows before there are results; afterwards results.html has a compact bar #}
+    {# The full hero only shows before there are results; afterwards results.html has its own masthead #}
     {% if top_careers %}
       {% include "partials/loading.html" %}
       {% include "partials/results.html" %}

@@ -17,6 +17,8 @@
   /* ---------- 1. Theme toggle (remembered in localStorage) ---------- */
   function setTheme(theme, remember) {
     document.documentElement.setAttribute("data-theme", theme);
+    // the phone's status bar follows the page, also when the theme differs from the system's
+    $$('meta[name="theme-color"]').forEach(function (meta) { meta.content = getComputedStyle(document.body).backgroundColor; });
     var toggle = $("#theme-toggle");
     if (toggle) {
       toggle.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
@@ -320,6 +322,7 @@
       var th = document.createElement("th");
       th.scope = "col";
       th.textContent = text;
+      if (!text) th.appendChild(el("span", "sr-only", "Measure"));   // no empty header for screen readers
       head.appendChild(th);
     });
     var body = table.createTBody();
@@ -345,7 +348,7 @@
     afterCell(row, list(after.top_careers), null);
 
     row = body.insertRow();
-    cell(row, "Skills covered (" + result.career_label + ")");
+    cell(row, "Key skills for " + result.career_label);
     cell(row, before.skill_gap_percent + "%");
     afterCell(row, after.skill_gap_percent + "%", deltaBadge(before.skill_gap_percent, after.skill_gap_percent, " pts"));
 
@@ -375,7 +378,7 @@
       }
       button.disabled = true;
       button.classList.add("is-loading");
-      label.textContent = "Simulating…";
+      label.textContent = "Working it out…";
 
       fetch("/api/simulate", {
         method: "POST",
@@ -393,7 +396,7 @@
         .finally(function () {
           button.disabled = false;
           button.classList.remove("is-loading");
-          label.textContent = "Simulate";
+          label.textContent = "Show the change";
         });
     });
   }
@@ -595,6 +598,7 @@
       var head = el("tr");
       [["", ""], ["Before", ""], ["After", ""], ["Change", "compare-change"]].forEach(function (pair) {
         var th = el("th", pair[1], pair[0]);
+        if (!pair[0]) th.appendChild(el("span", "sr-only", "Measure"));
         th.scope = "col";
         head.appendChild(th);
       });
@@ -693,7 +697,7 @@
       // The browser downloads the file and stays on this page, so restore the button
       setTimeout(function () {
         button.classList.remove("is-loading");
-        label.textContent = "Download report (PDF)";
+        label.textContent = "Download PDF";
       }, 2500);
     });
   }

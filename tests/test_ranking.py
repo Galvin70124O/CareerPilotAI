@@ -3,6 +3,7 @@ import numpy as np
 
 import app
 from features import ranking
+from features.careers import display_name
 
 SDE = "Software Development Engineer (Fresher)"
 
@@ -85,10 +86,10 @@ def test_real_ranking_has_everything_the_page_needs():
 def test_the_page_shows_fresher_roles_below_the_top_3():
     text = "B.Tech CSE fresher. Skills: Java, Python, C++, Git, DSA, debugging, data structures, OOP. Internship."
     html = app.app.test_client().post("/", data={"input_text": text}).get_data(as_text=True)
-    assert html.index("career-list") < html.index("Fresher roles that fit you")
-    fresher = html.split("Fresher roles that fit you")[1]
-    assert SDE in fresher and "Matched because: Git, Java, Python" in fresher
-    assert "career-band" not in fresher.split("</ul>")[0]       # bands only on the main list
+    assert html.index('class="departures"') < html.index("Fresher roles that fit you")
+    fresher = html.split("Fresher roles that fit you")[1].split("</ul>")[0]
+    assert display_name(SDE) in fresher and "Matched on Git, Java, Python" in fresher
+    assert "board-status" not in fresher and "%" not in fresher       # bands and percents only on the main list
 
 
 def test_no_fresher_roles_line_when_none_fit():

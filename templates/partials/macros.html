@@ -1,7 +1,7 @@
 {#
   Shared macros.
   Icons are from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors.
-  Usage: {% from "partials/macros.html" import icon, score_ring %} ... {{ icon("check", 16) }}
+  Usage: {% from "partials/macros.html" import icon, mark %} ... {{ icon("check", 16) }}
 #}
 {% set ICONS = {
   "upload": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
@@ -60,20 +60,22 @@
 </summary>
 {%- endmacro %}
 
-{#
-  Score ring: an SVG circle. pathLength="100" lets stroke-dasharray="<score> 100" draw
-  exactly <score>% of the circle, with no inline styles.
-#}
-{% macro score_ring(total, size="lg") -%}
-{% set level = "good" if total >= 75 else "ok" if total >= 50 else "low" %}
-<div class="ring ring-{{ size }} ring-{{ level }}" role="img" aria-label="Resume score {{ total }} out of 100">
-  <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-    <circle class="ring-track" cx="60" cy="60" r="52" stroke-width="{{ 10 if size == 'lg' else 12 }}" pathLength="100"/>
-    <circle class="ring-value" cx="60" cy="60" r="52" stroke-width="{{ 10 if size == 'lg' else 12 }}" pathLength="100"
-            stroke-dasharray="{{ total }} 100"/>
-  </svg>
-  <div class="ring-label" aria-hidden="true">
-    <span class="ring-number">{{ total }}</span><span class="ring-max">/ 100</span>
-  </div>
-</div>
+{# A stop's marker on the route: a different SHAPE per kind, so colour is never the only cue.
+   Chart symbols: filled triangle = proven, triangle with a dot = coursework, open triangle = claimed or typed,
+   crossed circle = missing. Always decorative: the word is printed beside it. #}
+{% macro mark(kind) -%}
+<svg class="mark mark-{{ kind }}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  {%- if kind == "proven" %}<path class="solid" d="M12 3 22 20.5H2Z"/>
+  {%- elif kind == "coursework" %}<path class="open" d="M12 4 21 19.5H3Z"/><circle class="solid" cx="12" cy="14.5" r="2.6"/>
+  {%- elif kind in ("claimed", "typed") %}<path class="open" d="M12 4 21 19.5H3Z"/>
+  {%- elif kind == "missing" %}<circle class="open" cx="12" cy="12" r="9.5"/><path class="open" d="m8 8 8 8M16 8l-8 8"/>
+  {%- elif kind == "start" %}<circle class="solid" cx="12" cy="12" r="8"/>
+  {%- else %}<circle class="open" cx="12" cy="12" r="7"/><circle class="solid" cx="12" cy="12" r="3"/><path class="open" d="M12 1v4M12 19v4M1 12h4M19 12h4"/>
+  {%- endif -%}
+</svg>
+{%- endmacro %}
+
+{# The closed row of a section under "Prepare and apply": its name, and what opening it gives you #}
+{% macro tool_summary(name, detail) -%}
+<summary><h3>{{ name }}</h3><span>{{ detail }}</span>{{ icon("chevron-down", 18, class="chevron") }}</summary>
 {%- endmacro %}

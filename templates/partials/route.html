@@ -1,0 +1,24 @@
+{% from "partials/macros.html" import mark %}
+{# The route: resume -> skills found -> missing skills -> career, as one ordered list. Needs: route (features/route.py).
+   Wide screens: a height profile, the higher the point the stronger the evidence. Phones: a vertical list.
+   Solid = found, dashed = missing; every stop also has its own marker shape and a printed word. #}
+{% set level_y = [10, 36, 62, 88] %}   {# must match .y0 to .y3 in app.css #}
+<div class="chart">
+  <div class="lanes" aria-hidden="true">
+    {% for lane in route.lanes %}<span class="lane y{{ lane.level }}">{{ lane.name }}</span>{% endfor %}
+  </div>
+  <ol class="route" role="list" aria-label="Route to {{ route.points[-1].name }}, in order">
+    {% for point in route.points %}
+      <li class="stop stop-{{ point.kind }}{{ ' is-dashed' if point.dashed }}">
+        <span class="plot" aria-hidden="true">
+          {% if point.from_level is not none %}
+            <svg class="leg" viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false"><line x1="0" y1="{{ level_y[point.from_level] }}" x2="100" y2="{{ level_y[point.level] }}"/></svg>
+          {% endif %}
+          <span class="drop y{{ point.level }}"></span>
+          <span class="pin y{{ point.level }}">{{ mark(point.kind) }}</span>
+        </span>
+        <span class="stop-name">{{ point.name }}</span><span class="sr-only">: </span><span class="stop-state">{{ point.state }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+</div>

@@ -40,7 +40,7 @@ def test_banner_shows_and_every_card_stays(monkeypatch):
     unsure = upload(monkeypatch, 101)        # nothing can reach 101%, so the rule always fires
     assert 'data-not-sure' in unsure and "best guess" in unsure.lower()
     assert cards(unsure) == cards(firm)      # option (i): nothing is hidden, the banner is the only difference
-    assert {"careers", "gap", "roadmap"} <= cards(unsure)
+    assert {"route", "closing", "careers", "notes", "score"} <= cards(unsure)
 
 
 def test_banner_is_absent_when_the_rule_is_off_or_the_match_is_firm(monkeypatch):
