@@ -67,6 +67,16 @@ def test_the_pdf_route_names_every_stop_with_its_state():
         assert re.search(rf"^{re.escape(point['name'])}\s*{point['state']}$", route, re.M), point["name"]
 
 
+def test_the_dashes_to_missing_skills_have_gaps_you_can_see():
+    # PDF lines have square ends, which add one line width to every dash: a gap must be wider than the line
+    page = PdfReader(io.BytesIO(post_report({"text": sample_text(), "is_resume": "1"}).data)).pages[0]
+    drawing = page.get_contents().get_data().decode("latin-1")
+    before, *dashed = re.split(r"\[[\d.]+ ([\d.]+)\] [\d.]+ d", drawing)
+    width = float(re.findall(r"([\d.]+) w\b", before)[-1])
+    assert len(dashed) == 2 * 3                         # Machine Learning, R and the career
+    assert all(float(gap) > 1.4 * width for gap in dashed[::2])
+
+
 LINE = "- Responsible for {} work across every team"
 EDGE_CASES = {
     "0 skills": ("Asha Rao\nExperience\n- Looked after the family garden\n", "cv.txt"),

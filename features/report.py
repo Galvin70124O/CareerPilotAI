@@ -114,7 +114,7 @@ class ReportPDF(FPDF):
             self.set_draw_color(*(GAP if point["dashed"] else ROUTE))
             self.set_line_width(0.9)
             if point["dashed"]:
-                self.set_dash_pattern(dash=1.3, gap=0.9)
+                self.set_dash_pattern(dash=0.1, gap=1.4)     # square line ends add 0.9 to each dash
             self.line(x, centres[i - 1], x, centres[i])
             self.set_dash_pattern()
         for point, y in zip(points, centres):
