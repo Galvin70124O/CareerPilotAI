@@ -1,11 +1,12 @@
 {% from "partials/macros.html" import icon, mark, show_all, SHOW_FIRST %}
-{# The resume's own lines with short notes beside them (features/notes.py). Uploaded resumes only.
-   Everything here is escaped by Jinja. Never add |safe: the lines are the user's text. #}
+{# The resume's own lines with short notes beside them (features/notes.py): the lines to fix are open, the ones
+   that already work are closed. Uploaded resumes only.
+   Everything here is escaped by Jinja, part by part. Never add |safe: the lines are the user's text. #}
 {% macro note_rows(rows, section=None) %}
   {% for row in rows %}
-    {% if row.section and row.section != (section if loop.first else loop.previtem.section) %}<h3 class="notes-section">{{ row.section }}</h3>{% endif %}
+    {% if row.section and row.section != (section if loop.first else loop.previtem.section) %}<h4 class="notes-section">{{ row.section }}</h4>{% endif %}
     <div class="notes-row">
-      <p class="notes-line">{{ row.line }}</p>
+      <p class="notes-line">{% for part in row.parts %}{% if part.hit %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</p>
       <ul class="notes-margin" role="list">
         {% for note in row.notes %}
           <li class="line-note line-note-{{ note.kind }}">
@@ -16,19 +17,26 @@
     </div>
   {% endfor %}
 {% endmacro %}
-<section class="container notes" data-card="notes" aria-labelledby="notes-title">
+{% set to_fix = notes|selectattr("fix")|list %}
+{% set working = notes|rejectattr("fix")|list %}
+<section class="container" id="notes" data-card="notes" aria-labelledby="notes-title">
   <h2 class="section-title" id="notes-title">Notes on your resume</h2>
-  {% if notes %}
-    {% set weak = notes|map(attribute="notes")|sum(start=[])|selectattr("kind", "equalto", "weak")|list %}
-    <p class="section-lead">Your own lines, with what each one shows.{% if not weak %} No line opens with a weak verb.{% endif %}</p>
-    {{ note_rows(notes[:SHOW_FIRST]) }}
-    {% if notes|length > SHOW_FIRST %}
+  {% if to_fix %}
+    <h3 class="notes-group">Fix these</h3>
+    {{ note_rows(to_fix[:SHOW_FIRST]) }}
+    {% if to_fix|length > SHOW_FIRST %}
       <details class="show-all" data-show-all>
-        {{ show_all(notes|length) }}
-        {{ note_rows(notes[SHOW_FIRST:], notes[SHOW_FIRST - 1].section) }}
+        {{ show_all(to_fix|length) }}
+        {{ note_rows(to_fix[SHOW_FIRST:], to_fix[SHOW_FIRST - 1].section) }}
       </details>
     {% endif %}
   {% else %}
-    <p class="section-lead">No line needed a note. Lines under Projects or Experience give us the most to work with.</p>
+    <p class="section-lead">No line needs a fix.{% if not working %} Lines under Projects or Experience give us the most to work with.{% endif %}</p>
+  {% endif %}
+  {% if working %}
+    <details class="disclosure notes-working">
+      <summary><span>Already working, {{ working|length }} line{{ "s" if working|length != 1 }}</span>{{ icon("chevron-down", 16, class="chevron") }}</summary>
+      {{ note_rows(working) }}
+    </details>
   {% endif %}
 </section>

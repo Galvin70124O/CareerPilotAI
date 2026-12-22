@@ -1,8 +1,8 @@
 {% from "partials/macros.html" import icon %}
 {# The top 3 as a departures-style board, one row per career. Needs: top_careers, fresher_roles, why_terms, not_sure, insights #}
-<section class="board" data-card="careers" aria-labelledby="careers-title">
-  <div class="container">
-    <h2 class="section-title" id="careers-title">Top 3 careers</h2>
+<section class="container" id="careers" data-card="careers" aria-labelledby="careers-title">
+  <h2 class="section-title" id="careers-title">Top 3 careers</h2>
+  <div class="board">
     {% if not_sure %}
       {# Top match below the confidence threshold (features/confidence.py). Every section stays: they follow the best guess #}
       <p class="board-note" role="note" data-not-sure><strong>Best guess, not a sure match.</strong> {{ top_careers[0].label }} came first at {{ top_careers[0].percent }}%,

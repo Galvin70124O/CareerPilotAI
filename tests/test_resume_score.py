@@ -1,6 +1,6 @@
 import os
 
-from features.resume_score import SCORE_WEIGHTS, has_phone, score_resume
+from features.resume_score import SCORE_WEIGHTS, has_phone, score_resume, split_checks
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -62,3 +62,34 @@ def test_three_to_five_tips():
 def test_too_much_i_is_flagged():
     result = score_resume(read("weak_resume.txt"), "Web Designing")
     assert not checklist_ok(result, 'Not overusing "I')
+
+
+# --- what the page shows: only the checks that lost marks, each with its reason ------------
+
+def test_checks_split_into_lost_and_full_marks():
+    score = score_resume(read("good_resume.txt"), "Data Science")
+    checks = split_checks(score)
+    assert [c["key"] for c in checks["lost"]] == ["length", "skill_match"]
+    assert [c["key"] for c in checks["full"]] == ["sections", "action_verbs", "impact", "red_flags"]
+    assert "words, too short: add projects and results." in checks["lost"][0]["why"][0]
+    assert checks["lost"][1]["why"] == ["Key skills for Data Science: 7 of 8"]
+
+
+def test_every_check_that_lost_marks_says_why():
+    for name in ["good_resume.txt", "weak_resume.txt"]:
+        for career in ["Data Science", "Web Designing"]:
+            for check in split_checks(score_resume(read(name), career))["lost"]:
+                assert check["why"] and all(check["why"]), check["label"]
+
+
+def test_all_or_no_full_marks_leaves_one_list_empty():
+    assert split_checks(score_resume(read("weak_resume.txt"), "Web Designing"))["full"] == []
+    perfect = {"categories": [{"key": "length", "label": "Length", "score": 15, "max": 15, "fixes": []}],
+               "checklist": [{"text": "Bullet points: 9, aim for 5+", "ok": True, "check": "length"}]}
+    assert split_checks(perfect) == {"lost": [], "full": [{"key": "length", "label": "Length", "score": 15, "max": 15,
+                                                           "why": ["Bullet points: 9, aim for 5+"]}]}
+
+
+def test_the_checklist_has_no_brackets():
+    for name in ["good_resume.txt", "weak_resume.txt"]:
+        assert not any("(" in item["text"] for item in score_resume(read(name), "Data Science")["checklist"])

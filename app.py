@@ -18,16 +18,16 @@ from features.confidence import is_not_sure
 from features.compare import compare_versions, snapshot
 from features.courses import recommend_courses
 from features.ranking import PROFILES, fresher_roles, rank_careers
-from features.readiness import RULE, match_line, resume_insights
+from features.readiness import RULE, first_step, resume_insights, summary
 from features.report import build_report_pdf
 from features.resume_check import NOT_A_RESUME, looks_like_resume
 from features.jobs import fetch_job_listings
 from features.interview import interview_questions
 from features.notes import resume_notes
 from features.jd_match import MAX_JD_LENGTH, match_job
-from features.resume_score import MISSING_SKILLS_TIP, score_resume
+from features.resume_score import score_resume, split_checks
 from features.roadmap import build_roadmap
-from features.route import build_route, closing_steps
+from features.route import build_route, fix_steps
 from features.simulator import simulate
 from features.skills import CAREER_SKILLS, analyze_skill_gap, display_skill, extract_skills_from_text
 
@@ -328,20 +328,20 @@ def analyze(text, is_resume):
     found = extract_skills_from_text(text).split(", ") if is_resume else []
     return {
         "top_careers": top_careers,
-        "match_line": match_line(top, skill_gap, insights),
+        "first_step": first_step(top, skill_gap, insights, score),
+        "summary": summary(top, skill_gap, insights),
         "not_sure": is_not_sure(top_careers, is_resume),
         "fresher_roles": fresher,
         "why_terms": top["why_terms"],
         "skill_gap": skill_gap,
         "insights": insights,
         "route": build_route(skill_gap, tags, top["label"]),
-        "closing": closing_steps(skill_gap, roadmap, recommend_courses(skill_gap["missing"])),
+        "fix": fix_steps(skill_gap, roadmap, recommend_courses(skill_gap["missing"]), tags),
         # A skill that is also a career's name ("Data Science") would read as a career here
         "other_skills": [s for s in found if s and s not in skill_gap["have"] and not is_career_name(s, PROFILES)],
         "notes": resume_notes(model.named_steps["tfidf"], text, skill_gap, tags, roadmap) if is_resume else [],
         "resume_score": score,
-        # without the tip about missing skills: the route shows those
-        "score_tips": [tip for tip in score["tips"] if not tip.startswith(MISSING_SKILLS_TIP)] if score else [],
+        "score_checks": split_checks(score) if score else None,
         "interview": interview_questions(career),
         "fresher_interview": interview_questions(fresher[0]["career"]) if fresher else [],
     }
@@ -362,7 +362,7 @@ def report_data(text, is_resume, source_label, jd="", compare=None):
 
 @app.route("/report", methods=["POST"])
 def download_report():
-    """'Download PDF': the report's title bar posts the analyzed text here."""
+    """'Download report': the form in the report's title bar posts the analyzed text here."""
     if too_many_requests():     # building a PDF is the heaviest request, so it shares the /api limit
         return TOO_MANY, 429
     if model is None:

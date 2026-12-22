@@ -1,4 +1,5 @@
 import io
+import re
 
 from docx import Document
 from markupsafe import escape
@@ -21,12 +22,12 @@ def test_typed_skills_give_top_3(monkeypatch):
     html = post({"input_text": "python machine learning pandas"}, monkeypatch)
     assert "Your route to Python Developer" in html
     assert html.count('class="board-match"') == 3        # one row per top-3 career
-    assert "What closes the gap" in html
+    assert ">Fix first</h2>" in html
 
 
 def test_txt_upload_extracts_and_predicts(monkeypatch):
     html = post({"resume_file": (io.BytesIO(RESUME.encode()), "cv.txt")}, monkeypatch)
-    assert "Other skills found:" in html
+    assert re.search(r"Other skills found, \d+</span>", html)
     assert '<span class="stop-name">Machine Learning</span>' in html
     assert "Your route to Data Science" in html
 
@@ -68,15 +69,15 @@ def test_typed_skills_get_no_resume_score(monkeypatch):
 def test_roadmap_steps_shown_for_typed_skills(monkeypatch):
     html = post({"input_text": "java spring hibernate"}, monkeypatch)
     assert "Your route to Java Developer" in html
-    closing = app.analyze("java spring hibernate", False)["closing"]
-    assert closing["last"] and all(item["step"] for item in closing["learn"])      # each missing skill has its step
-    for step in [item["step"] for item in closing["learn"]] + [closing["last"]]:
+    fix = app.analyze("java spring hibernate", False)["fix"]
+    assert fix["last"] and all(item["step"] for item in fix["learn"])      # each missing skill has its step
+    for step in [item["step"] for item in fix["learn"]] + [fix["last"]]:
         assert str(escape(step)) in html
 
 
 def test_courses_shown_for_missing_skills(monkeypatch):
     html = post({"input_text": "java"}, monkeypatch)
-    assert "What closes the gap" in html
+    assert ">Fix first</h2>" in html
     assert "spring.io/guides" in html
 
 
@@ -118,7 +119,8 @@ def test_simulator_data_is_safely_escaped(monkeypatch):
 def test_pdf_upload_extracts_and_predicts(monkeypatch):
     with open("tests/fixtures/resume.pdf", "rb") as f:
         html = post({"resume_file": (io.BytesIO(f.read()), "cv.pdf")}, monkeypatch)
-    assert "Other skills found:</strong> Machine Learning</p>" in html
+    other = html.split('<details class="disclosure other-skills">')[1].split("</details>")[0]
+    assert "Other skills found, 1</span>" in other and "Machine Learning</p>" in other
     assert '<span class="stop-name">SQL</span>' in html
     assert '<p class="score-figure">' in html
 

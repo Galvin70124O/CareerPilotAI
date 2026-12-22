@@ -40,19 +40,24 @@ def section(html, name):
 def test_the_report_is_in_reading_order(monkeypatch):
     # one column in this order at every width: no grid areas that reorder it
     assert card_order(resume_page(monkeypatch)) == [
-        "route", "closing", "careers", "notes", "score", "whatif", "jd", "compare", "interview", "jobs"]
+        "route", "fix", "careers", "notes", "score", "whatif", "jd", "compare", "interview", "jobs"]
 
 
 def test_typed_skills_have_no_notes_score_or_compare_but_keep_the_order(monkeypatch):
     html = page(monkeypatch, {"input_text": "linux, aws, a little git"})
-    assert card_order(html) == ["route", "closing", "careers", "whatif", "jd", "interview", "jobs"]
+    assert card_order(html) == ["route", "fix", "careers", "whatif", "jd", "interview", "jobs"]
     assert "Upload a resume to see which skills it proves, notes on your own lines and a score." in html
 
 
-def test_the_title_names_the_career_and_the_line_under_it_has_the_numbers(monkeypatch):
+def test_the_report_opens_with_one_action_and_then_the_facts(monkeypatch):
     html = resume_page(monkeypatch)
     assert '<h1 class="results-title" id="results-title">Your route to Data Science</h1>' in html
-    assert "data-match-line>60% match (strong). 7 of 8 key skills found, 3 proven, 1 missing.</p>" in html
+    top = html.split('id="results-title"')[1].split('class="jump"')[0]
+    assert top.index("Do this first") < top.index("data-summary") and top.count("data-first-step") == 1
+    assert '<a class="btn btn-primary" href="#fix-first">See the steps</a>' in top
+    assert re.findall(r"<dt>([^<]+)</dt><dd>([^<]+)</dd>", top) == [
+        ("60% match, strong", "7 of 8 key skills found"), ("Strongest skills", "Python, SQL, Tableau"),
+        ("Missing skills", "R")]
     assert '<p class="score-figure"><span>92</span> out of 100</p>' in section(html, "score")
 
 
@@ -60,8 +65,43 @@ def test_the_main_sections_are_open_and_the_tools_are_closed(monkeypatch):
     html = resume_page(monkeypatch)
     for name in ["whatif", "jd", "compare", "interview", "jobs"]:
         assert re.search(rf'<details class="tool" data-card="{name}"(?! open)', html), name
-    for name in ["route", "closing", "careers", "notes", "score"]:
+    for name in ["route", "fix", "careers", "notes", "score"]:
         assert re.search(rf'<section [^>]*data-card="{name}"', html), name
+
+
+def jump_menu(html):
+    nav = html.split('<nav class="jump" aria-label="Jump to a section">')[1].split("</nav>")[0]
+    return re.findall(r'<a href="#([\w-]+)">([^<]+)</a>', nav)
+
+
+def test_the_jump_menu_lists_the_sections_in_order_and_every_link_lands(monkeypatch):
+    html = resume_page(monkeypatch)
+    links = jump_menu(html)
+    assert [name for _, name in links] == ["Route", "Fix first", "Careers", "Notes", "Score", "Tools"]
+    places = [html.index(f'<section class="container" id="{target}"') for target, _ in links]
+    assert places == sorted(places)
+    # a sticky element only sticks inside its parent, so the menu must be a child of the whole report
+    report = html.split('<section class="report"')[1].split('<nav class="jump"')[0]
+    assert len(re.findall(r"<(?:section|div|header)\b", report)) == len(re.findall(r"</(?:section|div|header)>", report))
+
+
+def test_the_jump_menu_leaves_out_notes_and_score_for_typed_skills(monkeypatch):
+    html = page(monkeypatch, {"input_text": "linux, aws"})
+    assert [name for _, name in jump_menu(html)] == ["Route", "Fix first", "Careers", "Tools"]
+    assert 'id="notes"' not in html and 'id="score"' not in html
+
+
+def test_the_jump_menu_is_sticky_from_tablets_up_and_scrolls_on_phones():
+    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
+    assert "@media (min-width: 700px) { .jump { position: sticky;" in css
+    assert "overflow-x: auto;" in css.split(".jump ul {")[1].split("}")[0]
+    assert "outline-offset: -3px;" in css.split(".jump a:focus-visible {")[1].split("}")[0]    # not cut off by the scrolling row
+    assert "--sticky-top: calc(var(--header-h) + var(--jump-h));" in css                       # links land below it
+
+
+def test_the_page_has_no_brackets_around_the_match_band(monkeypatch):
+    for html in (resume_page(monkeypatch), page(monkeypatch, {"input_text": "python, sql"})):
+        assert not re.search(r"\((strong|moderate|weak|claimed|coursework)\)", html)
 
 
 def test_home_page_shows_the_preview_not_results(monkeypatch):
@@ -196,10 +236,10 @@ def test_css_and_js_are_linked_and_served(monkeypatch):
 
 def test_bars_are_progress_elements(monkeypatch):
     html = resume_page(monkeypatch)
-    assert html.count('<progress class="bar') == 6            # one per score check
+    assert html.count('<progress class="bar') == 2            # one per check that lost marks
 
 
-# --- title bar, skill names, score table, what closes the gap ------------------------
+# --- title bar, skill names, score, fix first ------------------------------------------
 
 def test_results_page_has_a_title_bar_instead_of_the_hero(monkeypatch):
     html = resume_page(monkeypatch)
@@ -251,16 +291,23 @@ def test_the_simulator_shows_display_names_and_sends_internal_ones(monkeypatch):
 
 
 def score_rows(html):
-    rows = re.findall(r'<th scope="row">([^<]+)</th>.*?max="(\d+)" value="(\d+)".*?score-value">(\d+) / (\d+)<',
-                      section(html, "score"), re.S)
-    assert all((value, top) == (shown, shown_top) for _, top, value, shown, shown_top in rows)   # bar = printed figure
-    return [(label, int(value), int(top)) for label, top, value, _, _ in rows]
+    rows = re.findall(r'<h3>([^<]+)</h3>\s*<span class="check-value">(\d+) / (\d+)</span>\s*'
+                      r'<progress class="bar" max="(\d+)" value="(\d+)"[^>]*></progress>\s*<p>([^<]+)</p>',
+                      section(html, "score"))
+    assert all((value, top) == (shown, shown_top) for _, shown, shown_top, top, value, _ in rows)   # bar = printed figure
+    assert all(reason for *_, reason in rows)
+    return [(label, int(value), int(top)) for label, value, top, *_ in rows]
 
 
-def test_every_score_check_prints_its_figure_beside_its_bar(monkeypatch):
-    assert score_rows(resume_page(monkeypatch)) == [
-        ("Sections", 20, 20), ("Length &amp; readability", 10, 15), ("Action verbs", 15, 15),
-        ("Measurable impact", 15, 15), ("Skill match", 22, 25), ("Red flags", 10, 10)]
+def test_the_score_shows_only_the_checks_that_lost_marks_with_figure_bar_and_reason(monkeypatch):
+    assert score_rows(resume_page(monkeypatch)) == [("Length &amp; readability", 10, 15), ("Skill match", 22, 25)]
+
+
+def test_full_mark_checks_are_closed_behind_their_count(monkeypatch):
+    full = section(resume_page(monkeypatch), "score").split('<details class="disclosure full-checks">')[1]
+    assert "<span>4 checks with full marks</span>" in full
+    assert re.findall(r"<dt>([^<]+)</dt>", full) == [
+        "Sections, 20 / 20", "Action verbs, 15 / 15", "Measurable impact, 15 / 15", "Red flags, 10 / 10"]
 
 
 def test_a_weak_resume_shows_its_low_checks(monkeypatch):
@@ -269,6 +316,7 @@ def test_a_weak_resume_shows_its_low_checks(monkeypatch):
     with open("tests/fixtures/weak_resume.txt", "rb") as f:
         html = page(monkeypatch, {"resume_file": (io.BytesIO(f.read()), "weak.txt")})
     assert [value for _, value, _ in score_rows(html)] == [0] * 6
+    assert "with full marks" not in html                      # nothing to put behind it
 
 
 def test_bars_are_ink_in_every_browser():
@@ -285,22 +333,29 @@ def test_single_letter_chips_have_a_min_width():
 
 
 def test_each_missing_skill_has_one_row_with_its_step_and_courses(monkeypatch):
-    closing = section(resume_page(monkeypatch), "closing")                # only "r" is missing
-    assert re.findall(r"<h3>([^<]+)</h3>", closing)[:2] == ["R", "Before you apply"]
-    assert "<p>Learn R (useful in many analytics teams).</p>" in closing
-    assert 'target="_blank" rel="noopener">R for Data Science (free book)' in closing
+    fix = section(resume_page(monkeypatch), "fix")                        # only "r" is missing
+    assert re.findall(r"<h3>([^<]+)</h3>", fix) == ["R", "Not proven yet", "Before you apply"]
+    assert "<p>Learn R (useful in many analytics teams).</p>" in fix
+    assert 'target="_blank" rel="noopener">R for Data Science (free book)' in fix
+
+
+def test_the_skills_to_prove_are_the_ones_the_route_calls_coursework_or_claimed(monkeypatch):
+    html = resume_page(monkeypatch)
+    unproven = [name for name, state in stops(html) if state in ("Coursework", "Claimed")]
+    assert unproven and f"<p>{', '.join(unproven)}. Name the skill on the line of any project or job that used it.</p>" in html
 
 
 def test_several_missing_skills_match_the_route_one_to_one(monkeypatch):
     html = page(monkeypatch, {"input_text": "linux, aws"})
     missing = [name for name, state in stops(html) if state == "Missing"]
-    rows = re.findall(r"<h3>([^<]+)</h3>", section(html, "closing"))
+    rows = re.findall(r"<h3>([^<]+)</h3>", section(html, "fix"))
     assert len(missing) > 1 and rows[:len(missing)] == missing
 
 
 def test_other_skills_found_never_lists_a_career_name(monkeypatch):
     # good_resume.txt says "data science"; so does the sample. A skill on the route is not repeated either.
-    other = section(resume_page(monkeypatch), "closing").split("Other skills found:")[1].split("</p>")[0]
+    other = section(resume_page(monkeypatch), "route").split('<details class="disclosure other-skills">')[1].split("</details>")[0]
+    assert re.search(r"Other skills found, \d+</span>", other)
     assert "Git" in other and "Data Science" not in other and "Python" not in other
 
 
@@ -313,9 +368,11 @@ def test_readme_screenshot_captions_say_sample_job_data():
 
 # --- long note lists: first 10, then "Show all N" in a <details> -----------------------
 
-def render_notes(count):
-    notes = [{"line": f"Line {i:02d}", "section": "Projects", "notes": [{"kind": "number", "text": "No number."}]}
-             for i in range(count)]
+def render_notes(count, working=0):
+    def note(line, fix, kind):
+        return {"line": line, "parts": [{"text": line, "hit": False}], "section": "Projects", "fix": fix,
+                "notes": [{"kind": kind, "text": "A note."}]}
+    notes = [note(f"Good {i:02d}", False, "proven") for i in range(working)] + [note(f"Line {i:02d}", True, "number") for i in range(count)]
     with app.app.test_request_context("/"):
         return app.render_template("partials/notes.html", notes=notes)
 
@@ -332,8 +389,16 @@ def test_short_note_lists_have_no_show_all():
     assert "<details" not in render_notes(10)
 
 
+def test_lines_to_fix_are_open_and_the_ones_that_work_are_closed_with_a_count():
+    html = render_notes(2, working=3)
+    shown, closed = html.split('<details class="disclosure notes-working">')
+    assert "Fix these" in shown and shown.count('class="notes-row"') == 2 and "Good" not in shown
+    assert "<span>Already working, 3 lines</span>" in closed and closed.count('class="notes-row"') == 3
+    assert "Already working, 1 line<" in render_notes(0, working=1) and "No line needs a fix." in render_notes(0, working=1)
+
+
 def test_no_career_has_enough_key_skills_to_need_a_show_all():
-    # the route, "What closes the gap" and "Try a skill" list every key skill, so they rely on this
+    # the route, "Fix first" and "Try a skill" list every key skill, so they rely on this
     assert max(len(skills) for skills in CAREER_SKILLS.values()) == 8
 
 
@@ -372,6 +437,34 @@ def test_the_route_is_a_vertical_list_on_narrow_screens():
     narrow = css.split("@media (max-width: 1100px)")[1]
     assert ".route { display: block; margin: 0; }" in narrow
     assert ".stop.is-dashed .plot::before { border-left: 4px dashed var(--gap); }" in narrow   # still dashed there
+
+
+def test_the_route_runs_in_two_columns_on_tablets():
+    css = app.app.test_client().get("/static/css/app.css").get_data(as_text=True)
+    tablet = css.split("@media (min-width: 700px) and (max-width: 1100px) {")[1].split("\n}")[0]
+    assert ".route { columns: 2;" in tablet and ".stop { break-inside: avoid; }" in tablet
+
+
+def test_corners_come_from_the_tokens_and_nothing_is_a_pill():
+    client = app.app.test_client()
+    theme, css = (client.get(f"/static/css/{name}.css").get_data(as_text=True) for name in ("theme", "app"))
+    assert "--radius: 8px;" in theme and "--radius-lg: 14px;" in theme
+    for rule, token in [(".btn {", "--radius"), (".textarea {", "--radius"), (".dropzone {", "--radius"),
+                        (".option-chip span {", "--radius"), (".card {", "--radius-lg"), (".field {", "--radius-lg"),
+                        (".board {", "--radius-lg"), (".first-step {", "--radius-lg")]:
+        assert f"border-radius: var({token});" in css.split("\n" + rule)[1].split("}")[0], rule
+    assert set(re.findall(r"border-radius: ([^;]+);", css)) <= {"var(--radius)", "var(--radius-sm)", "var(--radius-lg)"}
+    assert "border-radius" not in css.split("\n.bar {")[1].split("}")[0]      # 8px on an 8px bar would be a pill
+
+
+def test_magenta_is_only_the_route_and_proven_markers_in_light_mode():
+    client = app.app.test_client()
+    theme, css = (client.get(f"/static/css/{name}.css").get_data(as_text=True) for name in ("theme", "app"))
+    light = theme.split(":root {")[1].split("\n}")[0]
+    assert "--bg: #fbfbf9;" in light and "--field: #e6ecdf;" in light and "--board: #ffffff;" in light
+    assert re.search(r"--primary: #17201a;", light) and light.count("#9c0f5a") == 1
+    assert {line.split("{")[0].strip() for line in css.splitlines() if "var(--route)" in line} == {
+        ".mark-proven", ".leg line", ".stop:not(.stop-start) .plot::before"}
 
 
 def test_touch_screens_keep_no_hover_colour_after_a_tap():

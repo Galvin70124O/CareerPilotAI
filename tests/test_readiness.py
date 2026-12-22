@@ -8,10 +8,12 @@ from pypdf import PdfReader
 
 import app
 from features.evidence import CLAIMED, COURSEWORK, PROVEN
-from features.readiness import CLOSE_GAP, NOT_READY, ONE_PROJECT, READY, low_information, match_line, readiness
+from features.readiness import (CLOSE_GAP, NOT_READY, ONE_PROJECT, READY, first_step, low_information, readiness,
+                                summary)
 
 # Data Science key skills: python, machine learning, sql, r, visualization, data analysis, statistics, tableau
 DS = {"career": "Data Science", "label": "Data Science", "band": "moderate"}
+ALL_DS = ["python", "machine learning", "sql", "r", "visualization", "data analysis", "statistics", "tableau"]
 
 
 def with_band(band):
@@ -22,25 +24,32 @@ def test_ready_to_apply_needs_a_good_match_and_three_proven_skills():
     result = readiness(DS, {"python": PROVEN, "sql": PROVEN, "tableau": PROVEN, "statistics": CLAIMED})
     assert result["level"] == READY
     assert (result["proven"], result["have"], result["total"]) == (3, 4, 8)
-    assert result["next_step"] is None
+    # strong enough already: the one thing left is the first missing skill, not a list of them
+    assert result["next_step"] == "Learn Machine Learning. It is a key skill for Data Science and missing from your resume."
+
+
+def test_nothing_missing_asks_for_proof_and_nothing_unproven_leaves_no_step():
+    nearly = {**dict.fromkeys(ALL_DS, PROVEN), "r": CLAIMED, "sql": COURSEWORK}
+    assert readiness(DS, nearly)["next_step"] == "Use SQL in one project, so it is proven."      # coursework first
+    assert readiness(DS, dict.fromkeys(ALL_DS, PROVEN))["next_step"] is None
 
 
 def test_one_project_away_names_the_skills_to_prove_coursework_first():
     result = readiness(with_band("strong"), {"python": PROVEN, "sql": CLAIMED, "statistics": COURSEWORK})
     assert result["level"] == ONE_PROJECT
-    assert result["next_step"] == "Use Statistics (coursework) and SQL (claimed) in one project, so they are proven."
+    assert result["next_step"] == "Use Statistics and SQL in one project, so they are proven."
 
 
 def test_one_project_away_with_one_skill_to_prove():
     result = readiness(DS, {"python": PROVEN, "sql": PROVEN, "tableau": CLAIMED})
     assert result["level"] == ONE_PROJECT
-    assert result["next_step"] == "Use Tableau (claimed) in one project, so it is proven."
+    assert result["next_step"] == "Use Tableau in one project, so it is proven."
 
 
-def test_not_ready_with_too_few_key_skills_says_what_to_learn():
+def test_not_ready_with_too_few_key_skills_names_one_skill_to_learn():
     result = readiness(with_band("strong"), {"python": PROVEN, "sql": PROVEN})
     assert result["level"] == NOT_READY
-    assert result["next_step"] == "Learn Machine Learning, so the resume shows 3 of the key skills for Data Science."
+    assert result["next_step"] == "Learn Machine Learning. It is a key skill for Data Science and missing from your resume."
 
 
 def test_not_ready_with_a_weak_match_even_with_proven_skills():
@@ -65,7 +74,7 @@ def careers(first, second):
 def test_low_information_warning_when_the_top_two_are_close():
     warning = low_information(careers(34, 30), "SKILLS\nPython, SQL\n")
     assert warning["missing_sections"] == ["Projects", "Experience", "Education"]
-    assert warning["message"] == ("Your top two matches are close (Data Science 34%, Python Developer 30%), so this "
+    assert warning["message"] == ("Your top two matches are close: Data Science at 34%, Python Developer at 30%. This "
                                   "resume doesn't separate them yet. Add Projects, Experience and Education sections "
                                   "with specific details.")
 
@@ -95,56 +104,92 @@ def post(data, monkeypatch):
     return app.app.test_client().post("/", data=data, content_type="multipart/form-data").get_data(as_text=True)
 
 
-def test_an_uploaded_resume_shows_readiness_and_evidence_tags(monkeypatch):
+def test_an_uploaded_resume_shows_its_first_step_and_evidence_tags(monkeypatch):
     html = post({"resume_file": (io.BytesIO(FRESHER.encode()), "cv.txt")}, monkeypatch)
-    closing = html.split('data-card="closing"')[1].split('data-card="careers"')[0]
-    assert "data-readiness>3 key skills proven. Still missing: R</p>" in closing and "How this is decided" in closing
+    top = html.split('id="first-title"')[1].split('class="jump"')[0]
+    assert "data-first-step>Learn R. It is a key skill for Data Science and missing from your resume.</p>" in top
+    # the levels are named in the comparison table, so their rule is explained there
+    assert "How readiness is decided" in html.split('data-card="compare"')[1].split('data-card="interview"')[0]
     states = re.findall(r'<span class="stop-state">(\w+)</span>', html)
     assert {"Proven", "Claimed", "Missing"} <= set(states)
-    assert "week" not in closing.split("How this is decided")[0]
+    assert "week" not in top
 
 
-def test_typed_skills_show_no_readiness_tags_or_warning(monkeypatch):
+def test_typed_skills_show_no_evidence_tags_or_warning(monkeypatch):
     html = post({"input_text": "python, sql, statistics"}, monkeypatch)
-    assert "data-readiness" not in html and 'class="board-note"' not in html
+    assert "Strongest skills" not in html and "<dt>Skills found</dt>" in html and 'class="board-note"' not in html
     states = set(re.findall(r'<span class="stop-state">([^<]+)</span>', html))
     assert states == {"Start", "Typed", "Missing", "Top match"}
-    assert "Upload a resume to see which skills it proves" in html.split('data-card="closing"')[1]
+    assert "Upload a resume to see which skills it proves" in html.split('data-card="route"')[1].split('data-card="fix"')[0]
 
 
-# --- the wording: facts, never advice to apply ------------------------------------------
+# --- the top of the report: "Do this first", then a summary that states facts ----------------
 
-ALL_DS = ["python", "machine learning", "sql", "r", "visualization", "data analysis", "statistics", "tableau"]
+def top_of_report(tags, percent=49, band="moderate"):
+    gap = {"have": [s for s in ALL_DS if s in tags], "missing": [s for s in ALL_DS if s not in tags], "total": 8}
+    top = {**DS, "percent": percent, "band": band}
+    return summary(top, gap, {"evidence": tags, "readiness": readiness(top, tags)})
 
 
-@pytest.mark.parametrize("band, tags, line", [
-    # level 1: 3 or more proven
-    ("moderate", {"python": PROVEN, "sql": PROVEN, "tableau": PROVEN, "statistics": CLAIMED, "visualization": CLAIMED,
-                  "data analysis": CLAIMED}, "3 key skills proven. Still missing: Machine Learning, R"),
-    ("strong", dict.fromkeys(ALL_DS, PROVEN), "8 key skills proven. None missing"),
-    # level 2: 3 or more found, fewer than 3 proven
-    ("moderate", {"python": PROVEN, "sql": CLAIMED, "r": CLAIMED},
-     "3 key skills found, 1 proven. Still missing: Machine Learning, Visualization, Data Analysis and 2 more"),
-    ("moderate", dict.fromkeys(ALL_DS, CLAIMED), "8 key skills found, none proven. None missing"),
-    # level 3: a weak match, or fewer than 3 found
-    ("strong", {"python": PROVEN}, "1 key skill found, 1 proven. Still missing: Machine Learning, SQL, R and 4 more"),
-    ("weak", dict.fromkeys(ALL_DS, PROVEN), "Weak match. 8 key skills found, 8 proven. None missing"),
-    ("weak", {}, "Weak match. No key skills found. Still missing: Python, Machine Learning, SQL and 5 more"),
+@pytest.mark.parametrize("tags, facts", [
+    ({"python": PROVEN, "sql": PROVEN, "tableau": PROVEN, "statistics": COURSEWORK, "visualization": CLAIMED,
+      "data analysis": CLAIMED},
+     [("49% match, moderate", "6 of 8 key skills found"), ("Strongest skills", "Python, SQL, Tableau"),
+      ("Missing skills", "Machine Learning, R")]),
+    (dict.fromkeys(ALL_DS, PROVEN),
+     [("49% match, moderate", "8 of 8 key skills found"), ("Strongest skills", "Python, Machine Learning, SQL and 5 more"),
+      ("Missing skills", "None")]),
+    ({"python": CLAIMED, "sql": COURSEWORK},                                    # found, but nothing proves them
+     [("49% match, moderate", "2 of 8 key skills found"), ("Strongest skills", "SQL, Python. None proven yet."),
+      ("Missing skills", "Machine Learning, R, Visualization and 3 more")]),
+    ({}, [("49% match, moderate", "0 of 8 key skills found"), ("Strongest skills", "None found yet"),
+          ("Missing skills", "Python, Machine Learning, SQL and 5 more")]),
 ])
-def test_the_readiness_line_states_what_was_found(band, tags, line):
-    assert readiness(with_band(band), tags)["facts"] == line
+def test_the_summary_states_the_match_the_strongest_and_the_missing_skills(tags, facts):
+    assert top_of_report(tags) == facts
 
 
-@pytest.mark.parametrize("have, missing, proven, line", [
-    (6, 2, 3, "49% match (moderate). 6 of 8 key skills found, 3 proven, 2 missing."),
-    (8, 0, 0, "49% match (moderate). 8 of 8 key skills found, none proven, none missing."),
-    (0, 8, 0, "49% match (moderate). 0 of 8 key skills found, 8 missing."),
-    (2, 6, None, "49% match (moderate). 2 of 8 key skills found, 6 missing."),        # typed skills: nothing to prove
-])
-def test_the_line_under_the_title(have, missing, proven, line):
-    gap = {"have": ["x"] * have, "missing": ["y"] * missing, "total": 8}
-    insights = None if proven is None else {"readiness": {"proven": proven}}
-    assert match_line({"percent": 49, "band": "moderate"}, gap, insights) == line
+def test_typed_skills_are_called_found_not_strongest():
+    gap = {"have": ["python"], "missing": ["sql"], "total": 2}
+    assert summary({"percent": 20, "band": "weak"}, gap, None) == [
+        ("20% match, weak", "1 of 2 key skills found"), ("Skills found", "Python"), ("Missing skills", "SQL")]
+
+
+SCORE = {"total": 88, "tips": ["Add numbers that show results."]}
+
+
+def test_do_this_first_is_the_readiness_step_and_links_to_the_fixes():
+    tags = {"python": PROVEN, "sql": PROVEN, "tableau": PROVEN}
+    step = first_step(DS, {"have": list(tags), "missing": ["r"]}, {"readiness": readiness(DS, tags)}, SCORE)
+    assert step["text"].startswith("Learn Machine Learning.") and step["target"] == "fix-first"
+
+
+def test_do_this_first_falls_back_to_the_score_when_every_key_skill_is_proven():
+    tags = dict.fromkeys(ALL_DS, PROVEN)
+    step = first_step(DS, {"have": ALL_DS, "missing": []}, {"readiness": readiness(DS, tags)}, SCORE)
+    assert (step["text"], step["target"]) == ("Add numbers that show results.", "score")
+    step = first_step(DS, {"have": ALL_DS, "missing": []}, {"readiness": readiness(DS, tags)}, {"total": 100, "tips": ["Tailor it."]})
+    assert (step["link"], step["target"]) == ("Match a job ad", "tools")      # full marks: the score has nothing to add
+
+
+def test_do_this_first_for_typed_skills():
+    step = first_step(DS, {"have": ["python"], "missing": ["sql", "r"]}, None, None)
+    assert step["text"] == "Learn SQL. It is a key skill for Data Science and missing from your list."
+    step = first_step(DS, {"have": ALL_DS, "missing": []}, None, None)
+    assert step["text"].startswith("Upload your resume") and step["target"] is None      # nothing to learn: go home
+
+
+def test_the_first_row_of_fix_first_is_what_do_this_first_says(monkeypatch):
+    few_proven = "Asha\nSkills\nPython, SQL, Tableau, Statistics, Machine learning\nEducation\nB.Sc Data Science\n"
+    for text, step, row in [(FRESHER, "Learn R.", "R"),
+                            (few_proven, "Use Python, Machine Learning and SQL in one project", "Not proven yet")]:
+        html = post({"resume_file": (io.BytesIO(text.encode()), "cv.txt")}, monkeypatch)
+        assert f"data-first-step>{step}" in html
+        fix = html.split('data-card="fix"')[1].split("</section>")[0]
+        assert re.findall(r"<h3>([^<]+)</h3>", fix)[0] == row and fix.count("Not proven yet") == 1
+        pdf = app.app.test_client().post("/report", data={"text": text, "is_resume": "1"})
+        printed = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.data)).pages)
+        assert printed.split("\nFix first\n")[1].splitlines()[0] == row and printed.count("Not proven yet") == 1
 
 
 def test_the_page_and_the_pdf_never_tell_anyone_to_apply(monkeypatch):
@@ -157,7 +202,7 @@ def test_the_page_and_the_pdf_never_tell_anyone_to_apply(monkeypatch):
         pdf = app.app.test_client().post("/report", data={"text": text, "is_resume": "1", "compare_text": FRESHER})
         printed = " ".join(" ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.data)).pages).split())
         for shown in (html, printed):
-            assert "What closes the gap" in shown
+            assert "Do this first" in shown
             assert not re.search(r"ready to apply|worth applying|not ready", shown, re.I)
     assert seen == {READY, ONE_PROJECT, NOT_READY}      # all three levels were rendered
 
@@ -169,12 +214,12 @@ def test_the_top_3_is_still_the_classifier_alone():
     assert [item["career"] for item in app.predict_top_careers(FRESHER)] == classifier_top
 
 
-def test_the_pdf_has_readiness_and_tags_for_a_resume_only():
+def test_the_pdf_has_strongest_skills_and_tags_for_a_resume_only():
     client = app.app.test_client()
     resume = client.post("/report", data={"text": FRESHER, "is_resume": "1", "name": "cv.txt"})
     text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(resume.data)).pages)
-    assert "Readiness\n3 key skills proven. Still missing: R" in text
+    assert re.search(r"Strongest skills\n.+\nMissing skills\nR\n", text)
     assert re.search(r"Python\s*Proven", text) and re.search(r"R\s*Missing", text)
     typed = client.post("/report", data={"text": "python, sql", "is_resume": "0"})
     typed_text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(typed.data)).pages)
-    assert "Readiness" not in typed_text and "Proven" not in typed_text and re.search(r"Python\s*Typed", typed_text)
+    assert "Strongest" not in typed_text and "Proven" not in typed_text and re.search(r"Python\s*Typed", typed_text)

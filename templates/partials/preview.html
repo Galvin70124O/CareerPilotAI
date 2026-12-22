@@ -2,12 +2,10 @@
    Needs: route (None when model.pkl is missing). app.js hides .preview while a resume is analyzed. #}
 <div class="preview">
   {% if route %}
-    <section class="field" aria-labelledby="sample-route-title">
-      <div class="container">
-        <h2 class="section-title" id="sample-route-title">The sample resume's route to {{ route.points[-1].name }}</h2>
-        <p class="section-lead"><span class="wide-only">The higher the line, the stronger the evidence. </span>Solid where a skill is found, dashed through the ones to learn.</p>
-        {% include "partials/route.html" %}
-      </div>
+    <section class="container" aria-labelledby="sample-route-title">
+      <h2 class="section-title" id="sample-route-title">The sample resume's route to {{ route.points[-1].name }}</h2>
+      <p class="section-lead"><span class="wide-only">The higher the line, the stronger the evidence. </span>Solid where a skill is found, dashed through the ones to learn.</p>
+      <div class="field">{% include "partials/route.html" %}</div>
     </section>
   {% endif %}
   <section class="container contents" aria-labelledby="contents-title">
@@ -15,7 +13,7 @@
     <dl>
       <div><dt>Top 3 careers</dt><dd>How closely your resume matches each one, and why.</dd></div>
       <div><dt>Notes on your own lines</dt><dd>What each line proves, and where a number is missing.</dd></div>
-      <div><dt>Resume score</dt><dd>Six checks out of 100, with the fixes that matter most.</dd></div>
+      <div><dt>Resume score</dt><dd>Six checks out of 100, and why each one lost marks.</dd></div>
     </dl>
   </section>
 </div>

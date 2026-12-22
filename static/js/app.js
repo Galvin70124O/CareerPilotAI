@@ -446,7 +446,7 @@
     if (result.unproven.length) {
       var unproven = el("p", "jd-unproven");
       unproven.appendChild(el("strong", "", "Not yet proven in a project: "));
-      unproven.appendChild(document.createTextNode(result.unproven.join(", ") + " (add a project to prove them)"));
+      unproven.appendChild(document.createTextNode(result.unproven.join(", ") + ". Add a project to prove them."));
       gaps.appendChild(unproven);
     }
     parts.push(gaps);
@@ -689,15 +689,16 @@
   function initReport() {
     var form = $("[data-report-form]");
     if (!form) return;
-    form.addEventListener("submit", function () {
-      var button = $("#download-report");
+    form.addEventListener("submit", function (event) {
+      // Two buttons send this form: the one in the title bar and the one at the end of the report
+      var button = event.submitter || $("[data-download]", form);
       var label = $("[data-button-label]", button);
       button.classList.add("is-loading");
       label.textContent = "Preparing PDF…";
       // The browser downloads the file and stays on this page, so restore the button
       setTimeout(function () {
         button.classList.remove("is-loading");
-        label.textContent = "Download PDF";
+        label.textContent = "Download report";
       }, 2500);
     });
   }

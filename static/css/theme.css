@@ -1,17 +1,17 @@
 /* =========================================================================
    CareerPilot AI theme: "your career as a flight plan" (colours of a sectional chart).
-   A near-white neutral page. Green is only the route band. Magenta is only the route,
-   the proven markers and the main button. Blue is only what is missing.
+   A near-white neutral page. Green is only the route panel. Magenta is only the route and
+   the proven markers (and, in dark mode, the main button). Blue is only what is missing or to fix.
    This is the ONLY file that defines colours, type, spacing and radius;
    app.css uses these variables and never hard-codes a value.
    1. Tokens (light on :root, dark on [data-theme="dark"] + the no-JS fallback)
    2. CareerPilot names -> tokens (the names app.css uses)
    ========================================================================= */
 
-/* B612 draws round brackets almost square, so ( and ) come from a system font */
+/* B612 (and Verdana) draw round brackets almost square, so ( and ) come from a system font that curves them */
 @font-face {
   font-family: "Round Brackets";
-  src: local("Verdana"), local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial");
+  src: local("Arial"), local("Helvetica Neue"), local("Roboto"), local("Segoe UI");
   unicode-range: U+28-29;
 }
 
@@ -20,26 +20,31 @@
   color-scheme: light;
 
   /* Page and ink */
-  --bg: #fafafa;
+  --bg: #fbfbf9;
   --panel: #ffffff;         /* input card, buttons, form fields */
-  --panel-2: #f1f2f1;       /* one tone step down: drop zone, quoted lines */
+  --panel-2: #f1f2ef;       /* one tone step down: drop zone, quoted lines */
   --fill: #d9dcda;          /* bar tracks */
   --border: #d9dcda;        /* hairline rules */
   --border-control: #737c76; /* outlines of form controls and buttons: 4.1:1 */
   --ink: #17201a;           /* 16:1 on the page */
-  --ink-2: #4b554e;         /* secondary text: 7.4:1 on the page, 5.4:1 on the route band */
+  --ink-2: #4b554e;         /* secondary text: 7.4:1 on the page, 6.4:1 on the route panel */
+  --highlight: #dfe2dd;     /* behind a skill in one of the resume's own lines */
+
+  /* The main button */
+  --primary: #17201a;
+  --on-primary: #ffffff;
 
   /* The route */
-  --field: #cfe2c5;         /* the route band */
-  --route: #9c0f5a;         /* solid line, proven markers, main button */
-  --on-route: #ffffff;
-  --gap: #1b4a8a;           /* dashed line, missing markers */
+  --field: #e6ecdf;         /* the route panel: pale sage */
+  --route: #9c0f5a;         /* solid line, proven markers */
+  --gap: #1b4a8a;           /* dashed line, missing markers, notes on what to fix */
+  --gap-soft: #e5ecf6;      /* "Do this first" and the missing-number notes */
 
   /* The careers board */
-  --board: #14211a;
-  --board-ink: #ffffff;
-  --board-ink-2: #b7c8bd;
-  --board-line: #35483d;
+  --board: #ffffff;
+  --board-ink: #17201a;
+  --board-ink-2: #4b554e;
+  --board-line: #d9dcda;
 
   /* Better / worse and errors: they carry meaning, so they stay */
   --pos: #2d6a3e;
@@ -51,12 +56,13 @@
 
   /* Typography: B612 (Google Fonts), drawn for cockpit screens. It has two weights: 400 and 700. */
   --font: "Round Brackets", "B612", Verdana, sans-serif;
-  /* Sizes in rem (13/14/16/17/26/48/56/72px at the default 16px), so they follow the browser's text-size setting */
+  /* Sizes in rem, so they follow the browser's text-size setting */
   --fs-xs: 0.8125rem;
   --fs-sm: 0.875rem;
   --fs-base: 1rem;
-  --fs-h3: 1.0625rem;
-  --fs-h2: 1.625rem;     /* section headings, careers on the board */
+  --fs-h3: 1.125rem;
+  --fs-row: 1.375rem;    /* careers on the board, large figures in a tool */
+  --fs-h2: 2rem;         /* section headings */
   --fs-h1: 3rem;
   --fs-hero: 3.5rem;
   --fs-score: 4.5rem;
@@ -75,15 +81,18 @@
   --space-12: 48px;
   --space-16: 64px;
   --space-20: 80px;
+  --section-gap: 104px;  /* between two report sections */
 
-  /* Radius: controls, bars and sections are square; cards and badges get 2px */
-  --radius: 0;
-  --radius-lg: 2px;
+  /* Radius. No pills: small labels get --radius-sm, and the thin bars stay square */
+  --radius-sm: 4px;
+  --radius: 8px;         /* buttons, inputs, the drop zone */
+  --radius-lg: 14px;     /* cards and the route panel */
 
   /* Sizes */
   --control-h: 44px;
   --tap: 44px;           /* minimum touch target */
   --header-h: 64px;
+  --jump-h: 49px;        /* the jump menu: a 44px row, its padding and its rule */
   --page-max: 1240px;
 
   /* Motion */
@@ -102,10 +111,13 @@
   --border-control: #7e8882;
   --ink: #ecefec;
   --ink-2: #b5bdb7;
+  --highlight: #3a423d;
+  --primary: #f78fc2;
+  --on-primary: #17201a;
   --field: #1f3524;
   --route: #f78fc2;
-  --on-route: #17201a;
   --gap: #92bdf2;
+  --gap-soft: #1a2738;
   --board: #0a140e;
   --board-ink: #ffffff;
   --board-ink-2: #b7c8bd;
@@ -122,7 +134,8 @@
     color-scheme: dark;
     --bg: #121413; --panel: #1b1e1c; --panel-2: #1b1e1c; --fill: #313733;
     --border: #313733; --border-control: #7e8882; --ink: #ecefec; --ink-2: #b5bdb7;
-    --field: #1f3524; --route: #f78fc2; --on-route: #17201a; --gap: #92bdf2;
+    --highlight: #3a423d; --primary: #f78fc2; --on-primary: #17201a;
+    --field: #1f3524; --route: #f78fc2; --gap: #92bdf2; --gap-soft: #1a2738;
     --board: #0a140e; --board-ink: #ffffff; --board-ink-2: #b7c8bd; --board-line: #2f4136;
     --pos: #7cc08c; --pos-bg: #1d2e21; --neg: #ef8a7f; --neg-bg: #3a201d;
   }
@@ -130,7 +143,7 @@
 
 /* The route turns vertical here (app.css), and the large type steps down with it */
 @media (max-width: 1100px) {
-  :root { --fs-hero: 2.125rem; --fs-h1: 2rem; --fs-h2: 1.375rem; }
+  :root { --fs-hero: 2.125rem; --fs-h1: 2rem; --fs-h2: 1.625rem; --fs-row: 1.25rem; --section-gap: 72px; }
 }
 
 /* ---------- 2. CareerPilot names ---------------------------------------- */
@@ -140,6 +153,7 @@
   --text-sm: var(--fs-sm);
   --text-base: var(--fs-base);
   --text-lg: var(--fs-h3);
+  --text-row: var(--fs-row);
   --text-xl: var(--fs-h2);
   --text-2xl: var(--fs-h1);
 

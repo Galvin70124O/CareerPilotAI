@@ -15,6 +15,15 @@
     <p class="sim-error" id="cp-compare-error" role="alert"></p>
   </div>
 
+  {# The Readiness rows of the table name these levels (features/readiness.py) #}
+  <details class="disclosure">
+    <summary><span>How readiness is decided</span>{{ icon("chevron-down", 16, class="chevron") }}</summary>
+    <dl class="rule-list">
+      {% for level, text in readiness_rule %}<div><dt>{{ level }}</dt><dd>{{ text }}</dd></div>{% endfor %}
+    </dl>
+    <p class="rule-note">The thresholds are our design choices, not measured from hiring data.</p>
+  </details>
+
   {# Announces only the one-line finding; the table itself is not read out on arrival #}
   <p class="sr-only" id="cp-compare-status" role="status"></p>
   <div class="compare-result" id="cp-compare-result">

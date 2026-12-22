@@ -3,7 +3,7 @@ import io
 
 import app
 from features.evidence import evidence_tags
-from features.notes import resume_notes
+from features.notes import highlighted, resume_notes
 from features.roadmap import build_roadmap
 from features.skills import analyze_skill_gap
 
@@ -35,7 +35,31 @@ def test_a_proven_key_skill_is_noted_on_the_line_that_proves_it():
     item = next(i for i in notes_for(RESUME) if "dashboard" in i["line"])
     assert item["section"] == "Projects"
     assert item["line"] == "Built a sales dashboard in Tableau for 40 store managers"     # no bullet
-    assert item["notes"] == [{"kind": "proven", "text": "Proves Tableau."}]
+    assert item["notes"] == [{"kind": "proven", "text": "Proves Tableau."}] and not item["fix"]
+
+
+def test_a_line_with_anything_to_fix_goes_under_fix_these_with_all_its_notes():
+    fix = {item["line"]: item["fix"] for item in notes_for(RESUME)}
+    assert fix["Responsible for the weekly SQL reports"]           # proves SQL, but opens weakly and has no number
+    assert fix["Clustered 50,000 customers with scikit-learn"] and not fix["Python scripts"]
+
+
+def marked(line, *skills):
+    return [part["text"] for part in highlighted(line, skills) if part["hit"]]
+
+
+def test_the_exact_skill_is_marked_in_the_line_as_it_is_written():
+    assert marked("Wrote SQL queries in MS Excel", "sql", "excel") == ["SQL", "Excel"]
+    assert marked("Built the stats page", "statistics") == ["stats"]                         # a synonym counts
+    assert marked("Built it with NodeJS", "node.js") == ["NodeJS"]
+    assert marked("Built models in Python, R and Go", "r") == ["R"]                          # not "Python, R"
+    assert marked("GitHub pages", "git") == []                                               # not a part of a word
+
+
+def test_marking_a_line_never_changes_its_text():
+    for line, skills in [("SQL", ["sql"]), ("no skill here", ["sql"]), ("SQL Server and SQL", ["sql", "sql server"]),
+                         ("İstanbul Python team", ["python"]), ("", ["sql"])]:
+        assert "".join(part["text"] for part in highlighted(line, skills)) == line
 
 
 def test_a_skill_is_noted_once_on_its_first_line():
@@ -44,7 +68,7 @@ def test_a_skill_is_noted_once_on_its_first_line():
 
 
 def test_a_weak_opening_and_a_missing_number_are_both_noted():
-    assert kinds(notes_for(RESUME), "Responsible for") == ["proven", "weak", "number"]
+    assert kinds(notes_for(RESUME), "Responsible for") == ["weak", "number", "proven"]      # what to fix comes first
 
 
 def test_a_line_with_a_number_gets_no_number_note():
@@ -84,5 +108,5 @@ def test_html_in_a_resume_is_shown_as_text(monkeypatch):
     html = app.app.test_client().post("/", data={"resume_file": (io.BytesIO(text.encode()), "<b>cv</b>.txt")},
                                       content_type="multipart/form-data").get_data(as_text=True)
     notes = html.split('data-card="notes"')[1].split("</section>")[0]
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in notes and "{{ 7 * 7 }}" in notes
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; <mark>Python</mark> tools &amp; &lt;img" in notes and "{{ 7 * 7 }}" in notes
     assert "<script>alert" not in html and "<img src=x" not in html and "<b>" not in html
